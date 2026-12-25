@@ -2662,9 +2662,11 @@ impl App {
             preview_plan,
             &media_dir,
             &thumb_dir,
-            true,
-            true,
-            true,
+            media_engine::SlotSyncPolicy {
+                auto_play_visible: true,
+                force_muted: true,
+                require_standalone_for_video: true,
+            },
             &mut tasks,
         );
         self.preview_media_missing = preview_missing;
@@ -2684,9 +2686,11 @@ impl App {
             live_plan,
             &media_dir,
             &thumb_dir,
-            live_visible,
-            false,
-            false,
+            media_engine::SlotSyncPolicy {
+                auto_play_visible: live_visible,
+                force_muted: false,
+                require_standalone_for_video: false,
+            },
             &mut tasks,
         );
         let was_live_missing = self.live_media_missing;

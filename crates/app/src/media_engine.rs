@@ -1,10 +1,11 @@
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::OsStr;
-use std::fs;
-use std::hash::{Hash, Hasher};
-use std::io;
+mod bus;
+mod storage;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc;
@@ -12,25 +13,25 @@ use iced::futures::{SinkExt, StreamExt};
 use iced::widget::image::Handle;
 use iced::{Subscription, Task};
 use sdw_core::slide::Slide;
-use sdw_core::{BackgroundMedia, MediaExt, MediaFit, MediaHash, MediaKind, MediaRef};
-use sdw_library::{
-    Library, MediaId, MediaSummary, NewMedia, cas_file_path, store_file_in_cas, thumb_file_path,
-};
+use sdw_core::{BackgroundMedia, MediaExt, MediaHash, MediaKind};
+use sdw_library::{MediaSummary, cas_file_path, thumb_file_path};
 use sdw_media::{
-    ByteLruCache, CachedBytes, ImageCacheKey, ImageTier, MediaPlayer, MediaSink, PlaybackStatus,
-    SeekDebouncer, VideoFrame, decode_image_capped,
+    ByteLruCache, CachedBytes, ImageCacheKey, ImageTier, MediaPlayer, PlaybackStatus,
+    SeekDebouncer, VideoFrame,
 };
 
-use crate::i18n::t;
+use self::bus::{BusHandle, MediaEventBus, SlotSink};
+use self::storage::load_or_generate_image;
+pub use self::storage::{
+    CasLocks, commit_media_import, delete_media_with_files, media_ref, prepare_media_import,
+    resolve_slide_media_config,
+};
 use crate::message::Message;
 use crate::render::slide::{ImageBackdrop, MediaBackdrop, VideoBackdrop};
-use crate::work::{Outcome, describe};
+use crate::work::Outcome;
 
 const IMAGE_CACHE_MAX_BYTES: usize = 128 * 1024 * 1024;
-const STAGE_MAX_WIDTH: u32 = 1920;
-const STAGE_MAX_HEIGHT: u32 = 1080;
 const SEEK_DEBOUNCE: Duration = Duration::from_millis(80);
-const BUS_PENDING_CAP: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MediaSlot {
@@ -97,99 +98,6 @@ impl CachedBytes for CachedHandle {
     }
 }
 
-struct BusState {
-    sender: Option<mpsc::Sender<MediaEvent>>,
-    pending: VecDeque<MediaEvent>,
-}
-
-struct MediaEventBus {
-    id: u64,
-    state: Mutex<BusState>,
-}
-
-impl MediaEventBus {
-    fn new(id: u64) -> Arc<Self> {
-        Arc::new(Self {
-            id,
-            state: Mutex::new(BusState {
-                sender: None,
-                pending: VecDeque::with_capacity(BUS_PENDING_CAP),
-            }),
-        })
-    }
-
-    fn emit(&self, event: MediaEvent) {
-        let Ok(mut guard) = self.state.lock() else {
-            return;
-        };
-        let event = if let Some(sender) = guard.sender.as_mut() {
-            match sender.try_send(event) {
-                Ok(()) => return,
-                Err(err) if err.is_disconnected() => {
-                    guard.sender = None;
-                    err.into_inner()
-                }
-                Err(_) => return,
-            }
-        } else {
-            event
-        };
-        if guard.pending.len() >= BUS_PENDING_CAP {
-            guard.pending.pop_front();
-        }
-        guard.pending.push_back(event);
-    }
-
-    fn attach(&self, sender: mpsc::Sender<MediaEvent>) -> Vec<MediaEvent> {
-        let Ok(mut guard) = self.state.lock() else {
-            return Vec::new();
-        };
-        guard.sender = Some(sender);
-        guard.pending.drain(..).collect()
-    }
-}
-
-#[derive(Clone)]
-struct BusHandle(u64, Arc<MediaEventBus>);
-
-impl Hash for BusHandle {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
-    }
-}
-
-struct SlotSink {
-    slot: MediaSlot,
-    generation: u64,
-    bus: Arc<MediaEventBus>,
-}
-
-impl MediaSink for SlotSink {
-    fn on_frame(&self, frame: Arc<VideoFrame>) {
-        self.bus.emit(MediaEvent::Frame {
-            slot: self.slot,
-            generation: self.generation,
-            frame,
-        });
-    }
-
-    fn on_status(&self, status: PlaybackStatus) {
-        self.bus.emit(MediaEvent::Status {
-            slot: self.slot,
-            generation: self.generation,
-            status,
-        });
-    }
-
-    fn on_error(&self, message: String) {
-        self.bus.emit(MediaEvent::Error {
-            slot: self.slot,
-            generation: self.generation,
-            message: message.into_boxed_str(),
-        });
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct OpenedPlayer {
     player: Arc<Mutex<Option<MediaPlayer>>>,
@@ -236,27 +144,6 @@ pub struct DecodedImage {
     pub key: ImageCacheKey,
     pub handle: Handle,
     pub bytes: usize,
-}
-
-#[derive(Clone, Default)]
-pub struct CasLocks(Arc<Mutex<HashMap<MediaHash, Weak<Mutex<()>>>>>);
-
-impl CasLocks {
-    pub fn with_lock<R>(&self, sha256: &MediaHash, f: impl FnOnce() -> R) -> R {
-        let entry = {
-            let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            map.retain(|_, weak| weak.strong_count() > 0);
-            if let Some(existing) = map.get(sha256).and_then(Weak::upgrade) {
-                existing
-            } else {
-                let arc = Arc::new(Mutex::new(()));
-                map.insert(sha256.clone(), Arc::downgrade(&arc));
-                arc
-            }
-        };
-        let _guard = entry.lock().unwrap_or_else(|e| e.into_inner());
-        f()
-    }
 }
 
 pub struct MediaEngine {
@@ -840,6 +727,13 @@ pub struct SlotMediaPlan {
     is_standalone: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct SlotSyncPolicy {
+    pub auto_play_visible: bool,
+    pub force_muted: bool,
+    pub require_standalone_for_video: bool,
+}
+
 pub fn plan_slot_media(
     slide: Option<&Slide>,
     background: Option<&BackgroundMedia>,
@@ -856,16 +750,13 @@ pub fn plan_slot_media(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn prepare_slot_sync(
     media_engine: &mut MediaEngine,
     slot: MediaSlot,
     plan: Option<SlotMediaPlan>,
     media_dir: &Path,
     thumb_dir: &Path,
-    auto_play_visible: bool,
-    force_muted: bool,
-    require_standalone_for_video: bool,
+    policy: SlotSyncPolicy,
     tasks: &mut Vec<Task<Message>>,
 ) -> bool {
     let Some(plan) = plan else {
@@ -878,7 +769,7 @@ pub fn prepare_slot_sync(
     };
 
     let has_cas = cas_file_path(media_dir, &plan.sha256, &plan.ext).is_file();
-    let missing = (plan.is_standalone || !require_standalone_for_video) && !has_cas;
+    let missing = (plan.is_standalone || !policy.require_standalone_for_video) && !has_cas;
     if plan.is_standalone && !has_cas {
         if let Some(task) =
             media_engine.sync_slot(slot, media_dir, None, Message::MediaPlayerOpened)
@@ -888,8 +779,8 @@ pub fn prepare_slot_sync(
         return true;
     }
 
-    let request_stage =
-        plan.kind == MediaKind::Image && (plan.is_standalone || !require_standalone_for_video);
+    let request_stage = plan.kind == MediaKind::Image
+        && (plan.is_standalone || !policy.require_standalone_for_video);
     let tiers: &[ImageTier] = if request_stage {
         &[ImageTier::Stage, ImageTier::Thumb]
     } else if matches!(plan.kind, MediaKind::Image | MediaKind::Video) {
@@ -919,15 +810,16 @@ pub fn prepare_slot_sync(
         }
     }
 
-    let video_allowed = !require_standalone_for_video || plan.is_standalone;
+    let video_allowed = !policy.require_standalone_for_video || plan.is_standalone;
     let target =
         if video_allowed && matches!(plan.kind, MediaKind::Video | MediaKind::Audio) && has_cas {
             Some(VideoTarget {
                 sha256: plan.sha256,
                 ext: plan.ext,
                 looping: plan.looping,
-                muted: force_muted || plan.muted,
-                auto_play: auto_play_visible && (plan.kind == MediaKind::Video || !force_muted),
+                muted: policy.force_muted || plan.muted,
+                auto_play: policy.auto_play_visible
+                    && (plan.kind == MediaKind::Video || !policy.force_muted),
             })
         } else {
             None
@@ -945,686 +837,4 @@ fn retire_player(player: MediaPlayer) {
     let _ = std::thread::Builder::new()
         .name("sdw-media-close".to_owned())
         .spawn(move || drop(player));
-}
-
-fn load_or_generate_image(
-    media_dir: &Path,
-    thumb_dir: &Path,
-    sha256: &MediaHash,
-    ext: &MediaExt,
-    kind: MediaKind,
-    tier: ImageTier,
-) -> Outcome<sdw_media::DecodedRgba> {
-    match tier {
-        ImageTier::Stage => {
-            if kind != MediaKind::Image {
-                return Err("stage image requested for non-image media".into());
-            }
-            let cas = cas_file_path(media_dir, sha256, ext);
-            decode_image_capped(&cas, STAGE_MAX_WIDTH, STAGE_MAX_HEIGHT)
-                .map_err(|err| err.to_string().into_boxed_str())
-        }
-        ImageTier::Thumb => {
-            let thumb = thumb_file_path(thumb_dir, sha256);
-            if thumb.is_file() {
-                return decode_image_capped(&thumb, 320, 320)
-                    .map_err(|err| err.to_string().into_boxed_str());
-            }
-            let cas = cas_file_path(media_dir, sha256, ext);
-            match kind {
-                MediaKind::Image => decode_image_capped(&cas, 320, 320)
-                    .map_err(|err| err.to_string().into_boxed_str()),
-                MediaKind::Video => {
-                    sdw_media::generate_video_thumbnail(&cas, &thumb, 320)
-                        .map_err(|err| err.to_string().into_boxed_str())?;
-                    decode_image_capped(&thumb, 320, 320)
-                        .map_err(|err| err.to_string().into_boxed_str())
-                }
-                MediaKind::Audio => Err("audio media has no thumbnail".into()),
-            }
-        }
-    }
-}
-
-pub fn resolve_slide_media_config<'a>(
-    slide: Option<&'a Slide>,
-    background: Option<&'a BackgroundMedia>,
-) -> Option<(&'a MediaRef, MediaFit, bool, bool)> {
-    if let Some(media) = slide.and_then(|s| s.media.as_ref()) {
-        return Some((media, MediaFit::Contain, false, false));
-    }
-    match background? {
-        BackgroundMedia::Image { media, fit } => Some((media, *fit, true, true)),
-        BackgroundMedia::Video {
-            media,
-            fit,
-            loop_playback,
-            muted,
-        } => Some((media, *fit, *loop_playback, *muted)),
-    }
-}
-
-pub fn media_ref(summary: &MediaSummary) -> MediaRef {
-    MediaRef {
-        sha256: summary.sha256.clone(),
-        ext: summary.ext.clone(),
-        title: Arc::clone(&summary.title),
-        kind: summary.kind,
-        width: summary.width,
-        height: summary.height,
-        duration_ms: summary.duration_ms,
-    }
-}
-
-pub fn prepare_media_import(
-    src: &Path,
-    media_dir: &Path,
-    thumb_dir: &Path,
-    cas_locks: &CasLocks,
-) -> Outcome<NewMedia> {
-    let ext_str = src
-        .extension()
-        .and_then(OsStr::to_str)
-        .ok_or_else(|| Box::<str>::from(t().library.unavailable_body))?;
-    let ext =
-        MediaExt::parse(ext_str).ok_or_else(|| Box::<str>::from(t().library.unavailable_body))?;
-    let title_str = src
-        .file_stem()
-        .and_then(OsStr::to_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(t().schedule.media);
-    let title: Arc<str> = Arc::from(title_str);
-
-    let (sha256, byte_size) =
-        sdw_media::sha256_file(src).map_err(|err| err.to_string().into_boxed_str())?;
-
-    let (kind, width, height, duration_ms) = cas_locks.with_lock(&sha256, || {
-        let thumb_dest = thumb_file_path(thumb_dir, &sha256);
-        let probed = match ext.as_str() {
-            "png" | "jpg" | "jpeg" | "webp" => {
-                let (w, h) = sdw_media::generate_image_thumbnail(src, &thumb_dest, 320)
-                    .map_err(|err| err.to_string().into_boxed_str())?;
-                (MediaKind::Image, Some(w), Some(h), None)
-            }
-            _ => {
-                let probe =
-                    sdw_media::probe_media(src).map_err(|err| err.to_string().into_boxed_str())?;
-                let probe = if probe.kind == MediaKind::Video {
-                    sdw_media::generate_video_thumbnail(src, &thumb_dest, 320)
-                        .map_err(|err| err.to_string().into_boxed_str())?
-                } else {
-                    probe
-                };
-                (probe.kind, probe.width, probe.height, probe.duration_ms)
-            }
-        };
-
-        store_file_in_cas(src, media_dir, &sha256, &ext).map_err(describe)?;
-        Ok::<_, Box<str>>(probed)
-    })?;
-
-    Ok(NewMedia {
-        sha256,
-        kind,
-        title,
-        ext,
-        width,
-        height,
-        duration_ms,
-        byte_size,
-    })
-}
-
-pub fn commit_media_import(
-    library: &Library,
-    src: &Path,
-    media_dir: &Path,
-    thumb_dir: &Path,
-    new_media: &NewMedia,
-    cas_locks: &CasLocks,
-) -> Result<MediaSummary, sdw_library::Error> {
-    cas_locks.with_lock(&new_media.sha256, || {
-        let cas_path = store_file_in_cas(src, media_dir, &new_media.sha256, &new_media.ext)?;
-        let thumb_dest = thumb_file_path(thumb_dir, &new_media.sha256);
-        if !thumb_dest.is_file() {
-            match new_media.kind {
-                MediaKind::Image => {
-                    sdw_media::generate_image_thumbnail(&cas_path, &thumb_dest, 320)
-                        .map_err(io::Error::other)?;
-                }
-                MediaKind::Video => {
-                    sdw_media::generate_video_thumbnail(&cas_path, &thumb_dest, 320)
-                        .map_err(io::Error::other)?;
-                }
-                MediaKind::Audio => {}
-            }
-        }
-        let id = library.upsert_media(new_media)?;
-        library.media(id)
-    })
-}
-
-pub fn delete_media_with_files(
-    library: &Library,
-    id: MediaId,
-    media_dir: &Path,
-    thumb_dir: &Path,
-    cas_locks: &CasLocks,
-) -> Result<Option<MediaSummary>, sdw_library::Error> {
-    let existing = match library.media(id) {
-        Ok(summary) => summary,
-        Err(sdw_library::Error::NotFound) => return Ok(None),
-        Err(error) => return Err(error),
-    };
-
-    cas_locks.with_lock(&existing.sha256, || {
-        let deleted = library.delete_media(id)?;
-        if let Some(ref removed) = deleted {
-            let _ = fs::remove_file(cas_file_path(media_dir, &removed.sha256, &removed.ext));
-            let _ = fs::remove_file(thumb_file_path(thumb_dir, &removed.sha256));
-        }
-        Ok(deleted)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
-    use std::{env, fs, process};
-
-    use iced::futures::channel::mpsc;
-    use sdw_core::{MediaExt, MediaHash, MediaKind};
-    use sdw_library::{cas_file_path, thumb_file_path};
-    use sdw_media::{ImageCacheKey, ImageTier, MediaPlayer, PlaybackState, PlaybackStatus};
-
-    use super::{
-        MediaEngine, MediaEvent, MediaEventBus, MediaSlot, OpenedPlayer, PendingOpen, SlotSink,
-        VideoTarget, load_or_generate_image,
-    };
-
-    #[test]
-    fn event_bus_recovers_and_buffers_when_stream_receiver_drops() {
-        let bus = MediaEventBus::new(1);
-        let (tx1, rx1) = mpsc::channel(4);
-        assert!(bus.attach(tx1).is_empty());
-        drop(rx1);
-
-        bus.emit(MediaEvent::Error {
-            slot: MediaSlot::Preview,
-            generation: 1,
-            message: "frame0-buffered".into(),
-        });
-
-        let (tx2, _rx2) = mpsc::channel(4);
-        let buffered = bus.attach(tx2);
-        assert_eq!(buffered.len(), 1);
-        assert!(matches!(
-            &buffered[0],
-            MediaEvent::Error { message, .. } if message.as_ref() == "frame0-buffered"
-        ));
-    }
-
-    #[test]
-    fn failed_image_decode_is_not_retried_until_failures_are_cleared() {
-        let dir = env::temp_dir().join(format!("sdw-media-engine-fail-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let media_dir = dir.join("cas");
-        let thumb_dir = dir.join("thumbs");
-        fs::create_dir_all(&media_dir).unwrap();
-        fs::create_dir_all(&thumb_dir).unwrap();
-
-        let sha =
-            MediaHash::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-                .unwrap();
-        let ext = MediaExt::parse("png").unwrap();
-        let key = ImageCacheKey {
-            sha256: sha.clone(),
-            tier: ImageTier::Thumb,
-        };
-
-        let mut engine = MediaEngine::new();
-        assert!(
-            engine
-                .request_image(
-                    &media_dir,
-                    &thumb_dir,
-                    sha.clone(),
-                    ext.clone(),
-                    MediaKind::Image,
-                    ImageTier::Thumb,
-                    |_| (),
-                )
-                .is_some()
-        );
-        engine.mark_image_failed(key);
-
-        assert!(
-            engine
-                .request_image(
-                    &media_dir,
-                    &thumb_dir,
-                    sha.clone(),
-                    ext.clone(),
-                    MediaKind::Image,
-                    ImageTier::Thumb,
-                    |_| (),
-                )
-                .is_none()
-        );
-
-        engine.clear_media_failures(&sha);
-        assert!(
-            engine
-                .request_image(
-                    &media_dir,
-                    &thumb_dir,
-                    sha,
-                    ext,
-                    MediaKind::Image,
-                    ImageTier::Thumb,
-                    |_| (),
-                )
-                .is_some()
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn missing_video_thumbnail_regenerates_via_ffmpeg_instead_of_image_decoder() {
-        let dir = env::temp_dir().join(format!("sdw-media-engine-vthumb-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let media_dir = dir.join("cas");
-        let thumb_dir = dir.join("thumbs");
-        fs::create_dir_all(&media_dir).unwrap();
-        fs::create_dir_all(&thumb_dir).unwrap();
-
-        let sha =
-            MediaHash::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-                .unwrap();
-        let ext = MediaExt::parse("mp4").unwrap();
-        let cas = cas_file_path(&media_dir, &sha, &ext);
-        fs::create_dir_all(cas.parent().unwrap()).unwrap();
-
-        let ok = Command::new("ffmpeg")
-            .args([
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc=size=160x90:rate=10:duration=0.3",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-            ])
-            .arg(&cas)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !ok {
-            let _ = fs::remove_dir_all(&dir);
-            return;
-        }
-
-        let thumb = thumb_file_path(&thumb_dir, &sha);
-        assert!(!thumb.exists());
-
-        let decoded = load_or_generate_image(
-            &media_dir,
-            &thumb_dir,
-            &sha,
-            &ext,
-            MediaKind::Video,
-            ImageTier::Thumb,
-        )
-        .unwrap();
-        assert_eq!((decoded.width, decoded.height), (160, 90));
-        assert!(thumb.is_file());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn sync_slot_deduplicates_pending_open_and_buffers_early_events() {
-        let dir = env::temp_dir().join(format!("sdw-media-engine-sync-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let media_dir = dir.join("cas");
-        fs::create_dir_all(&media_dir).unwrap();
-
-        let sha =
-            MediaHash::parse("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
-                .unwrap();
-        let ext = MediaExt::parse("mp4").unwrap();
-        let target = VideoTarget {
-            sha256: sha.clone(),
-            ext: ext.clone(),
-            looping: false,
-            muted: true,
-            auto_play: false,
-        };
-
-        let mut engine = MediaEngine::new();
-        assert!(
-            engine
-                .sync_slot(
-                    MediaSlot::Preview,
-                    &media_dir,
-                    Some(target.clone()),
-                    |_, _, _| ()
-                )
-                .is_some()
-        );
-        assert!(engine.has_active_player());
-        assert_eq!(engine.slot_sha256(MediaSlot::Preview), Some(&sha));
-
-        let mut updated = target;
-        updated.looping = true;
-        updated.auto_play = true;
-        assert!(
-            engine
-                .sync_slot(
-                    MediaSlot::Preview,
-                    &media_dir,
-                    Some(updated.clone()),
-                    |_, _, _| ()
-                )
-                .is_none()
-        );
-        engine.pause(MediaSlot::Preview);
-        assert!(
-            engine
-                .sync_slot(MediaSlot::Preview, &media_dir, Some(updated), |_, _, _| ())
-                .is_none()
-        );
-        assert!(!engine.pending_opens[&MediaSlot::Preview].target.auto_play);
-
-        let generation = engine
-            .pending_opens
-            .get(&MediaSlot::Preview)
-            .unwrap()
-            .generation;
-        engine.apply_event(MediaEvent::Status {
-            slot: MediaSlot::Preview,
-            generation,
-            status: PlaybackStatus {
-                state: PlaybackState::Playing,
-                position_ms: 120,
-                duration_ms: Some(1_000),
-                muted: true,
-                looping: true,
-            },
-        });
-        assert!(
-            engine
-                .pending_opens
-                .get(&MediaSlot::Preview)
-                .unwrap()
-                .buffered_status
-                .is_some()
-        );
-
-        assert!(
-            engine
-                .finish_open(MediaSlot::Preview, generation, Err("missing file".into()))
-                .is_some()
-        );
-        assert!(!engine.has_active_player());
-
-        assert!(
-            engine
-                .sync_slot(
-                    MediaSlot::Preview,
-                    &media_dir,
-                    Some(VideoTarget {
-                        sha256: sha.clone(),
-                        ext,
-                        looping: false,
-                        muted: true,
-                        auto_play: false,
-                    }),
-                    |_, _, _| (),
-                )
-                .is_none()
-        );
-
-        engine.clear_media_failures(&sha);
-        assert!(Arc::strong_count(&engine.bus) >= 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn cancelled_live_open_never_starts_playback() {
-        let dir = env::temp_dir().join(format!("sdw-media-engine-cancel-{}", process::id()));
-        let sha =
-            MediaHash::parse("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
-                .unwrap();
-        let ext = MediaExt::parse("mp4").unwrap();
-        let clip = cas_file_path(&dir, &sha, &ext);
-        fs::create_dir_all(clip.parent().unwrap()).unwrap();
-        let ok = Command::new("ffmpeg")
-            .args([
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc=size=160x90:rate=10:duration=1",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-            ])
-            .arg(&clip)
-            .status()
-            .is_ok_and(|status| status.success());
-        if !ok {
-            let _ = fs::remove_dir_all(&dir);
-            return;
-        }
-
-        let mut engine = MediaEngine::new();
-        let task = engine
-            .sync_slot(
-                MediaSlot::Live,
-                &dir,
-                Some(VideoTarget {
-                    sha256: sha,
-                    ext,
-                    looping: false,
-                    muted: false,
-                    auto_play: true,
-                }),
-                |_, _, _| (),
-            )
-            .unwrap();
-        engine.sync_slot(MediaSlot::Live, &dir, None, |_, _, _| ());
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let initial_state = loop {
-            if let Some(state) = engine
-                .bus
-                .state
-                .lock()
-                .unwrap()
-                .pending
-                .iter()
-                .find_map(|event| match event {
-                    MediaEvent::Status { status, .. } => Some(status.state),
-                    _ => None,
-                })
-            {
-                break state;
-            }
-            assert!(std::time::Instant::now() < deadline, "player never opened");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
-        assert_eq!(initial_state, PlaybackState::Paused);
-        drop(task);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn accepted_live_open_respects_latest_autoplay() {
-        let dir = env::temp_dir().join(format!("sdw-media-engine-autoplay-{}", process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let clip = dir.join("silence.wav");
-        fs::write(
-            &clip,
-            include_bytes!("../../media/tests/fixtures/silence.wav"),
-        )
-        .unwrap();
-
-        let target = VideoTarget {
-            sha256: MediaHash::parse(
-                "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-            )
-            .unwrap(),
-            ext: MediaExt::parse("wav").unwrap(),
-            looping: false,
-            muted: true,
-            auto_play: true,
-        };
-        for (pause_during_open, expected) in [
-            (false, PlaybackState::Playing),
-            (true, PlaybackState::Paused),
-        ] {
-            let mut engine = MediaEngine::new();
-            let slot = MediaSlot::Live;
-            let generation = 1;
-            engine.pending_opens.insert(
-                slot,
-                PendingOpen {
-                    generation,
-                    target: target.clone(),
-                    synced_auto_play: target.auto_play,
-                    seek_ms: None,
-                    buffered_frame: None,
-                    buffered_status: None,
-                    buffered_error: None,
-                },
-            );
-            if pause_during_open {
-                engine.pause(slot);
-            }
-            let sink = SlotSink {
-                slot,
-                generation,
-                bus: Arc::clone(&engine.bus),
-            };
-            let player = MediaPlayer::open(clip.clone(), false, true, false, sink).unwrap();
-            let opened = OpenedPlayer::new(player, target.clone());
-            assert!(engine.finish_open(slot, generation, Ok(opened)).is_none());
-
-            engine.set_looping(slot, true);
-            let deadline = Instant::now() + Duration::from_secs(3);
-            loop {
-                let events = std::mem::take(&mut engine.bus.state.lock().unwrap().pending);
-                for event in events {
-                    if let MediaEvent::Error { message, .. } = &event {
-                        panic!("player failed: {message}");
-                    }
-                    if let MediaEvent::Status { status, .. } = event
-                        && status.looping
-                    {
-                        assert_eq!(status.state, expected);
-                        engine.apply_event(event);
-                    }
-                }
-                if engine
-                    .status(slot)
-                    .is_some_and(|status| status.state == expected && status.looping)
-                {
-                    break;
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "player did not report its playback state"
-                );
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn concurrent_delete_and_reimport_same_hash_never_leaves_row_without_cas_file() {
-        use std::sync::{Barrier, Mutex};
-        use std::thread;
-
-        let dir = env::temp_dir().join(format!("sdw-media-engine-cas-race-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let media_dir = dir.join("cas");
-        let thumb_dir = dir.join("thumbs");
-        fs::create_dir_all(&media_dir).unwrap();
-        fs::create_dir_all(&thumb_dir).unwrap();
-
-        let src = dir.join("icon.png");
-        fs::write(
-            &src,
-            include_bytes!("../../../assets/logo/png/app-icon-32.png"),
-        )
-        .unwrap();
-
-        let library = Arc::new(Mutex::new(sdw_library::Library::open_in_memory().unwrap()));
-        let cas_locks = super::CasLocks::default();
-
-        for round in 0..8 {
-            let prepared =
-                super::prepare_media_import(&src, &media_dir, &thumb_dir, &cas_locks).unwrap();
-            let initial = {
-                let lib = library.lock().unwrap();
-                super::commit_media_import(
-                    &lib, &src, &media_dir, &thumb_dir, &prepared, &cas_locks,
-                )
-                .unwrap()
-            };
-
-            let barrier = Arc::new(Barrier::new(2));
-            let b_del = Arc::clone(&barrier);
-            let lib_del = Arc::clone(&library);
-            let locks_del = cas_locks.clone();
-            let md_del = media_dir.clone();
-            let td_del = thumb_dir.clone();
-            let del_handle = thread::spawn(move || {
-                b_del.wait();
-                let lib = lib_del.lock().unwrap();
-                super::delete_media_with_files(&lib, initial.id, &md_del, &td_del, &locks_del)
-                    .unwrap();
-            });
-
-            barrier.wait();
-            let reimported =
-                super::prepare_media_import(&src, &media_dir, &thumb_dir, &cas_locks).unwrap();
-            del_handle.join().unwrap();
-
-            let summary = {
-                let lib = library.lock().unwrap();
-                super::commit_media_import(
-                    &lib,
-                    &src,
-                    &media_dir,
-                    &thumb_dir,
-                    &reimported,
-                    &cas_locks,
-                )
-                .unwrap()
-            };
-
-            assert!(
-                cas_file_path(&media_dir, &summary.sha256, &summary.ext).is_file(),
-                "CAS file missing after round {round}"
-            );
-            assert!(
-                thumb_file_path(&thumb_dir, &summary.sha256).is_file(),
-                "thumbnail missing after round {round}"
-            );
-        }
-
-        let _ = fs::remove_dir_all(&dir);
-    }
 }
