@@ -10,6 +10,7 @@ impl ThemeDialog {
             Category::General => self.general_form(),
             Category::Output => self.output_form(),
             Category::Transitions => self.transitions_form(),
+            Category::Alerts => self.alerts_form(),
             _ => unreachable!(),
         };
         container(ui::scroll(content.padding(Padding {
@@ -65,7 +66,7 @@ impl ThemeDialog {
         .into()
     }
 
-    fn segmented<'a, T>(
+    pub(super) fn segmented<'a, T>(
         &self,
         options: impl IntoIterator<Item = T>,
         selected: T,
@@ -759,7 +760,7 @@ impl ThemeDialog {
     }
 }
 
-fn hex_input<'a>(
+pub(super) fn hex_input<'a>(
     value: &'a str,
     current: Rgb,
     busy: bool,
@@ -797,7 +798,7 @@ fn hex_input<'a>(
     .into()
 }
 
-fn preset_swatches<'a>(
+pub(super) fn preset_swatches<'a>(
     selected: Rgb,
     busy: bool,
     message: fn(Rgb) -> Message,

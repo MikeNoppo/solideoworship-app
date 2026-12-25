@@ -162,6 +162,10 @@ impl App {
                 self.update(Message::BibleManager(bible_manager::Message::Close))
             }
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Dismiss)),
+            Some(Modal::Alerts(_)) => {
+                self.modal = None;
+                Task::none()
+            }
             _ => Task::none(),
         }
     }
@@ -172,7 +176,7 @@ impl App {
             Some(Modal::Theme(_)) => self.update(Message::Theme(theme_dialog::Message::Save)),
             Some(Modal::Unsaved(_)) => self.update(Message::Unsaved(UnsavedChoice::Save)),
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Submit)),
-            Some(Modal::Bibles(_)) => Task::none(),
+            Some(Modal::Bibles(_) | Modal::Alerts(_)) => Task::none(),
             None => self.update(Message::ScheduleSaveRequested),
         }
     }
@@ -313,7 +317,12 @@ impl App {
             report::ping_telemetry(true);
         }
         let monitor_changed = self.settings.output.monitor != settings.output.monitor;
+        let alert_font_changed =
+            (self.settings.alerts.style.font_size - settings.alerts.style.font_size).abs() > 0.01;
         self.settings = settings;
+        if alert_font_changed {
+            self.alerts.refresh_text_width(&self.settings.alerts);
+        }
         if monitor_changed {
             self.resolve_monitor();
             if self.settings.output.monitor.is_none() {

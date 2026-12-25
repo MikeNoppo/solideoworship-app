@@ -1,3 +1,4 @@
+pub mod alert;
 pub mod bible;
 pub mod compile;
 pub mod format;
@@ -11,6 +12,10 @@ pub mod song;
 pub mod theme;
 pub mod transition;
 
+pub use alert::{
+    AlertMotion, AlertPosition, AlertPreset, AlertQueue, AlertRepeat, AlertSample, AlertSettings,
+    AlertSpec, AlertStyle,
+};
 pub use format::{
     BoxBorder, BoxFill, BoxFormat, BoxPadding, BoxShadow, BulletStyle, SlideFormat, TextFormat,
     TextOutline, TextShadow, TextShadowOverride, TextSize, VerticalAlign,

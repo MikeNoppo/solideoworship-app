@@ -114,6 +114,14 @@ impl OutputState {
     pub fn shows_logo(self) -> bool {
         matches!(self, Self::Logo)
     }
+
+    pub fn allows_alert(self, settings: &crate::alert::AlertSettings) -> bool {
+        match self {
+            Self::Show | Self::Clear => true,
+            Self::Black => settings.show_on_black,
+            Self::Logo => settings.show_on_logo,
+        }
+    }
 }
 
 #[cfg(test)]

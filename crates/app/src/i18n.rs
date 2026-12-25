@@ -15,6 +15,7 @@ use sdw_library::schedule_file::ScheduleFileError;
 use crate::message::{LibraryTab, MediaView};
 use crate::report;
 use crate::theme_dialog::{Category, ColorSlot, FontSlot, MarginSide, TransitionTarget};
+use sdw_core::alert::{AlertMotion, AlertPosition};
 use sdw_core::transition::TransitionMode;
 
 include!(concat!(env!("OUT_DIR"), "/strings.rs"));
@@ -225,6 +226,25 @@ impl Label for Category {
             Self::Scripture => t().settings.scripture,
             Self::Labels => t().settings.labels,
             Self::Transitions => t().settings.transitions,
+            Self::Alerts => t().alert.settings_tab,
+        }
+    }
+}
+
+impl Label for AlertPosition {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Top => t().alert.top,
+            Self::Bottom => t().alert.bottom,
+        }
+    }
+}
+
+impl Label for AlertMotion {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Scroll => t().alert.scroll,
+            Self::Static => t().alert.static_mode,
         }
     }
 }
@@ -278,6 +298,7 @@ impl Localize for SettingsError {
         match self {
             Self::InvalidValues => t().settings.invalid_values.into(),
             Self::InvalidTransitions => t().settings.invalid_transitions.into(),
+            Self::InvalidAlerts => t().alert.invalid_settings.into(),
             Self::InvalidLabels => t().settings.invalid_labels.into(),
             Self::ConflictingLabels => t().settings.conflicting_labels.into(),
             Self::EmptyContentArea => t().settings.empty_area.into(),

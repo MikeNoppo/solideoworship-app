@@ -261,6 +261,12 @@ pub enum Message {
     BugReport(bug_report::Message),
     ReportSubmitted(u64, bool, Outcome<()>),
 
+    AlertsRequested,
+    AlertDialog(crate::alerts::Message),
+    AlertStopped,
+    AlertTimer,
+    AlertPresetsSaved(Outcome<Vec<sdw_core::AlertPreset>>),
+
     MediaLoaded(Outcome<Vec<MediaSummary>>),
     MediaFilterSelected(Option<MediaKind>),
     MediaViewChanged(MediaView),
@@ -318,6 +324,11 @@ impl Message {
             | Self::SaveShortcut
             | Self::BibleManager(..)
             | Self::BugReport(..)
+            | Self::AlertsRequested
+            | Self::AlertDialog(..)
+            | Self::AlertStopped
+            | Self::AlertTimer
+            | Self::AlertPresetsSaved(..)
             | Self::MediaImageDecoded(..)
             | Self::MediaPlayerOpened(..)
             | Self::MediaEngineEvent(..)

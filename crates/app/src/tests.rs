@@ -2755,3 +2755,96 @@ fn media_view_menu_and_modes_render_cleanly_and_bible_empty_cta_opens_manager() 
     let _ = app.update(Message::Bible(crate::bible_tab::Message::ManageRequested));
     assert!(matches!(app.modal, Some(Modal::Bibles(_))));
 }
+
+#[test]
+fn alerts_queue_visibility_modal_and_rendering() {
+    use std::time::{Duration, Instant};
+
+    use sdw_core::alert::{AlertMotion, AlertRepeat};
+
+    let mut app = App {
+        control_width: 1440.0,
+        control_height: 900.0,
+        ..App::default()
+    };
+
+    let _ = app.update(Message::AlertsRequested);
+    assert!(matches!(app.modal, Some(Modal::Alerts(_))));
+
+    let _ = app.update(Message::AlertDialog(
+        crate::alerts::Message::BackgroundPicked(sdw_core::theme::Rgb::from_rgb8(153, 27, 27)),
+    ));
+    let _ = app.update(Message::AlertDialog(crate::alerts::Message::TextChanged(
+        "First announcement".into(),
+    )));
+    let _ = app.update(Message::AlertDialog(crate::alerts::Message::Enqueue));
+    assert!(app.alerts.is_active());
+    assert_eq!(app.alerts.queued_len(), 0);
+    assert_eq!(
+        app.alerts.active().unwrap().background,
+        Some(sdw_core::theme::Rgb::from_rgb8(153, 27, 27))
+    );
+    assert!(app.has_animation());
+
+    let _ = app.update(Message::AlertDialog(
+        crate::alerts::Message::MotionSelected(AlertMotion::Static),
+    ));
+    let _ = app.update(Message::AlertDialog(
+        crate::alerts::Message::RepeatSelected(AlertRepeat::Times(1)),
+    ));
+    let _ = app.update(Message::AlertDialog(crate::alerts::Message::TextChanged(
+        "Second static".into(),
+    )));
+    let _ = app.update(Message::AlertDialog(crate::alerts::Message::Enqueue));
+    assert_eq!(app.alerts.queued_len(), 1);
+    assert_eq!(
+        app.alerts.active().unwrap().text.as_ref(),
+        "First announcement"
+    );
+
+    let _ = app.update(Message::ModalDismissed);
+    assert!(app.modal.is_none());
+    assert!(app.alerts.is_active());
+
+    for state in [
+        OutputState::Show,
+        OutputState::Clear,
+        OutputState::Black,
+        OutputState::Logo,
+    ] {
+        app.output_state = state;
+        assert!(
+            app.active_alert_view().is_some(),
+            "alert should remain visible on {state:?}"
+        );
+    }
+
+    let _ = crate::panes::control::view(&app);
+    let _ = crate::render::output::view(
+        app.live_frame(),
+        app.live_backdrop(crate::media_engine::ViewportSlot::OutputWindow),
+        app.active_alert_view(),
+        app.scene_theme().layout,
+    );
+
+    app.settings.alerts.show_on_black = false;
+    app.output_state = OutputState::Black;
+    assert!(app.active_alert_view().is_none());
+    app.output_state = OutputState::Logo;
+    assert!(app.active_alert_view().is_some());
+
+    let _ = app.update(Message::AlertStopped);
+    assert_eq!(app.alerts.active().unwrap().text.as_ref(), "Second static");
+    assert_eq!(app.alerts.queued_len(), 0);
+
+    let _ = app.update(Message::AnimationFrame(
+        Instant::now() + Duration::from_secs(1),
+    ));
+    assert!(!app.alerts.needs_frame(&app.settings.alerts));
+    assert!(app.alerts.needs_hold_timer(&app.settings.alerts));
+
+    let _ = app.update(Message::AlertStopped);
+    assert!(!app.alerts.is_active());
+    assert!(!app.has_animation());
+    assert!(!app.alerts.needs_hold_timer(&app.settings.alerts));
+}

@@ -106,13 +106,20 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .into(),
     };
 
+    let active_alert = app.active_alert_view();
     let show_stage = live.is_some()
-        || (is_open && (app.output_state == OutputState::Logo || app.has_animation()));
+        || (is_open && (app.output_state == OutputState::Logo || app.has_animation()))
+        || active_alert.is_some();
 
     let thumbnail: Element<'_, Message> = if show_stage {
         let frame = app.live_frame();
         let backdrop = app.live_backdrop(crate::media_engine::ViewportSlot::LivePanel);
-        container(stack![transition::stage_with_media(frame, backdrop)].push(mode_notice(app)))
+        let stage = crate::render::alert::layer(
+            transition::stage_with_media(frame, backdrop),
+            active_alert,
+            layout,
+        );
+        container(stack![stage].push(mode_notice(app)))
             .width(thumb_width)
             .height(thumb_height)
             .padding(2)

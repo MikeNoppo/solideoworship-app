@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
+mod app_alerts;
 mod app_live;
 mod app_media;
 mod app_modals;
@@ -51,6 +53,7 @@ use sdw_core::theme::SlideTheme;
 use sdw_core::{MediaKind, OutputState, Presentation, ScheduleItem, Settings, Song};
 use sdw_library::{MediaId, MediaSummary, SongId, SongSummary};
 
+use crate::alerts::{AlertDialog, AlertRuntime};
 use crate::app_live::load_displays;
 use crate::app_schedule::open_schedule;
 use crate::app_update::{ExitHandoff, Updater};
@@ -235,6 +238,7 @@ enum Modal {
     Unsaved(Pending),
     Bibles(Box<BibleManager>),
     Report(Box<BugReport>),
+    Alerts(Box<AlertDialog>),
 }
 
 #[derive(Default)]
@@ -307,6 +311,7 @@ struct App {
     live_theme: SlideTheme,
     live_sections: Vec<Box<str>>,
     playback: Option<Playback>,
+    alerts: AlertRuntime,
 
     output_state: OutputState,
     library_tab: LibraryTab,
@@ -432,6 +437,7 @@ impl App {
                 if let Some(Modal::Theme(dialog)) = &mut self.modal {
                     dialog.advance_animation(now);
                 }
+                self.alerts.advance(now, &self.settings.alerts);
                 Task::none()
             }
             Message::SplashOpened => {
@@ -1060,6 +1066,22 @@ impl App {
                 Task::none()
             }
 
+            Message::AlertsRequested => self.handle_alerts_requested(),
+            Message::AlertDialog(message) => self.handle_alert_dialog(message),
+            Message::AlertStopped => {
+                self.alerts
+                    .stop_active(&self.settings.alerts, Instant::now());
+                Task::none()
+            }
+            Message::AlertTimer => {
+                self.alerts.advance(Instant::now(), &self.settings.alerts);
+                Task::none()
+            }
+            Message::AlertPresetsSaved(result) => {
+                self.handle_alert_presets_saved(result);
+                Task::none()
+            }
+
             Message::MediaLoaded(result) => {
                 match result {
                     Ok(items) => {
@@ -1221,6 +1243,8 @@ impl App {
             return render::output::view(
                 self.live_frame(),
                 self.live_backdrop(ViewportSlot::OutputWindow),
+                self.active_alert_view(),
+                self.scene_theme().layout,
             );
         }
 
@@ -1256,6 +1280,9 @@ impl App {
 
         if self.has_animation() {
             subscriptions.push(window::frames().map(Message::AnimationFrame));
+        } else if self.alerts.needs_hold_timer(&self.settings.alerts) {
+            subscriptions
+                .push(iced::time::every(Duration::from_millis(200)).map(|_| Message::AlertTimer));
         }
 
         match &self.drag {
