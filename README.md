@@ -8,11 +8,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
 </p>
 
-A lightweight, open-source worship presentation app for song lyrics and Bible verses, written in Rust with [iced](https://iced.rs).
+A lightweight, open-source worship presentation app for song lyrics, Bible verses, and media, written in Rust with [iced](https://iced.rs).
 
 SolideoWorship keeps a familiar EasyWorship-style workflow while keeping **runtime performance and low memory usage** as the top priority for church media laptops.
 
-> **Status: beta.** Songs and Bible presentation work, though the app has not yet been tested extensively in live services. Report bugs in [Issues](https://github.com/MikeNoppo/solideoworship-app/issues).
+> **Status: beta.** Songs, Bible verses, and imported media presentation work, though the app has not yet been tested extensively in live services. Report bugs in [Issues](https://github.com/MikeNoppo/solideoworship-app/issues).
 
 ## Screenshots
 
@@ -26,11 +26,12 @@ SolideoWorship keeps a familiar EasyWorship-style workflow while keeping **runti
 
 ## Features
 
-- **Dual-window output:** Operator control window on your laptop and fullscreen projector output from one shared state.
-- **Song library & editor:** Fast full-text search, section-based lyrics (`[Verse 1]`, `[Chorus]`), custom labels/shortcuts, and live slide preview.
+- **Dual-window output:** Operator control window on your laptop and fullscreen projector output from one shared state, with resizable Schedule, Preview, Live, and Library panes.
+- **Song library & visual editor:** Fast full-text search, section-based lyrics (`[Verse 1]`, `[Chorus]`), custom labels/shortcuts, visual slide canvas with box/text formatting, undo/redo, and lyrics reflow.
 - **Bible lookup:** Import UTF-8 Zefania XML translations and search passages (`Yoh 3:16-18`, `Mzm 23`) without splitting verses mid-slide.
-- **Portable schedules:** Save `.sdw` schedule files with embedded songs and verses, plus automatic crash recovery.
-- **Customizable presentation:** Fonts, colors, margins, slide limits, Show/Black/Clear modes, and Cut/Fade transitions.
+- **Media library & backgrounds:** Import images, video, and audio (deduplicated on disk) to play as schedule items or assign as per-item and theme slide backgrounds.
+- **Portable schedules:** Save `.sdw` schedule files with embedded songs, verses, and media references, plus automatic crash recovery.
+- **Customizable presentation:** Fonts, colors, margins, slide limits, Show/Black/Clear/Logo modes, and Cut/Fade transitions.
 - **Multilingual UI:** English and Indonesian interfaces.
 
 ## Install
@@ -73,7 +74,11 @@ On Windows, preserve an explicit language choice before uninstalling: copy `lang
 
 ## Building from source
 
-Requires [Rust](https://rustup.rs) and a C compiler for bundled SQLite (Visual Studio Build Tools on Windows, Xcode Command Line Tools on macOS, `libxcb1-dev` on Linux):
+Requires [Rust](https://rustup.rs), a C compiler for bundled SQLite, and FFmpeg development libraries:
+
+- **Windows:** Visual Studio Build Tools and the FFmpeg SDK configured in `.github/actions/setup-windows-ffmpeg/action.yml` (`FFMPEG_BIN_DIR`, `FFMPEG_INCLUDE_DIR`, `FFMPEG_LIB_DIR`)
+- **macOS:** Xcode Command Line Tools, Homebrew `ffmpeg`, and `pkg-config`
+- **Linux (Debian/Ubuntu):** `libxcb1-dev`, `libasound2-dev`, `pkg-config`, `libavcodec-dev`, `libavfilter-dev`, `libavformat-dev`, `libavutil-dev`, `libswscale-dev`, and `libswresample-dev`
 
 ```sh
 git clone https://github.com/MikeNoppo/solideoworship-app.git
