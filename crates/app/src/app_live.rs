@@ -183,6 +183,7 @@ impl App {
     pub(crate) fn has_animation(&self) -> bool {
         self.playback.as_ref().is_some_and(Playback::is_active)
             || matches!(&self.modal, Some(Modal::Theme(dialog)) if dialog.has_animation())
+            || self.alerts.needs_frame(&self.settings.alerts)
     }
 
     pub(crate) fn change_output_state(&mut self, state: OutputState) {

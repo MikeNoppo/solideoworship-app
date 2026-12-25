@@ -123,6 +123,43 @@ pub fn view(app: &App) -> Element<'_, Message> {
         t().settings.title,
     );
 
+    let alerts_active = app.alerts.is_active();
+    let alerts_button = hint(
+        button(
+            row![icon::view(
+                icon::INFO,
+                16.0,
+                if alerts_active {
+                    style::LIVE
+                } else {
+                    style::TEXT_2
+                },
+            )]
+            .push(alerts_active.then(|| ui::dot(6.0, style::LIVE)))
+            .spacing(5)
+            .height(Fill)
+            .align_y(Center),
+        )
+        .height(32)
+        .padding([0, if alerts_active { 10 } else { 8 }])
+        .on_press(Message::AlertsRequested)
+        .style(style::pressable(
+            if alerts_active {
+                Tone::Selected
+            } else {
+                Tone::Ghost
+            },
+            8.0,
+        )),
+        t().alert.title,
+    );
+    let stop_alert = alerts_active.then(|| {
+        hint(
+            icon_button(icon::SQUARE, style::LIVE, 32.0, Some(Message::AlertStopped)),
+            t().alert.stop,
+        )
+    });
+
     let report = hint(
         icon_button(
             icon::CIRCLE_ALERT,
@@ -138,6 +175,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .push(unsaved)
             .push(files)
             .push(ui::vrule(20.0))
+            .push(alerts_button)
+            .push(stop_alert)
             .push(settings)
             .push(report)
             .push(space::horizontal())

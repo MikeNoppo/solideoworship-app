@@ -112,6 +112,16 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Some(Modal::Unsaved(_)) => Some(unsaved::view(app)),
         Some(Modal::Bibles(manager)) => Some(manager.view().map(Message::BibleManager)),
         Some(Modal::Report(report)) => Some(report.view().map(Message::BugReport)),
+        Some(Modal::Alerts(dialog)) => Some(
+            dialog
+                .view(
+                    &app.settings.alerts,
+                    &app.alerts,
+                    app.scene_theme(),
+                    app.settings.output.layout,
+                )
+                .map(Message::AlertDialog),
+        ),
         None => None,
     };
 

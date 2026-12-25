@@ -1,3 +1,4 @@
+mod alerts;
 mod form;
 mod labels;
 mod transitions;
@@ -11,6 +12,7 @@ use iced::widget::{
 };
 use iced::{Center, Element, Fill, Padding, Pixels};
 use labels::{LabelDraft, LabelField};
+use sdw_core::alert::{AlertMotion, AlertPosition, AlertRepeat};
 use sdw_core::bible::{Book, Passage, Reference, Verse};
 use sdw_core::labels::{LabelRule, LabelSettings, MAX_RULES};
 use sdw_core::settings::{CanvasFormat, FontSpec, FontWeight, ScreenMargins};
@@ -37,7 +39,7 @@ use crate::ui::{self, action, label};
 use sdw_core::{OutputState, Presentation};
 
 const WIDTH: f32 = 1220.0;
-const SIDEBAR_WIDTH: f32 = 148.0;
+const SIDEBAR_WIDTH: f32 = 168.0;
 const HEIGHT: f32 = 800.0;
 const FORM_WIDTH: f32 = 360.0;
 const PADDING: f32 = 24.0;
@@ -88,16 +90,18 @@ pub enum Category {
     Scripture,
     Labels,
     Transitions,
+    Alerts,
 }
 
 impl Category {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::General,
         Self::Output,
         Self::Song,
         Self::Scripture,
         Self::Labels,
         Self::Transitions,
+        Self::Alerts,
     ];
 
     fn kind(self) -> Option<ContentKind> {
@@ -219,6 +223,7 @@ pub struct ThemeDialog {
     font_picker: Option<FontSlot>,
     hex: [[String; 3]; 2],
     logo_hex: String,
+    alert_hex: [String; 2],
     song: ScheduleItem,
     scripture: ScheduleItem,
     deck: SlideDeck,
@@ -275,6 +280,20 @@ pub enum Message {
     LabelChanged(usize, LabelField, String),
     AddLabel,
     DeleteLabel(usize),
+    AlertPosition(AlertPosition),
+    AlertMotion(AlertMotion),
+    AlertDefaultRepeat(AlertRepeat),
+    AlertFontSize(f32),
+    AlertSpeed(f32),
+    AlertDuration(u16),
+    AlertOpacity(f32),
+    AlertFadeMs(u16),
+    AlertFgHex(String),
+    AlertFgColor(Rgb),
+    AlertBgHex(String),
+    AlertBgColor(Rgb),
+    AlertShowOnBlack(bool),
+    AlertShowOnLogo(bool),
     Reset,
     Save,
     Apply,
@@ -332,6 +351,7 @@ impl ThemeDialog {
             font_picker: None,
             hex: Default::default(),
             logo_hex: String::new(),
+            alert_hex: Default::default(),
             song,
             scripture,
             deck,
@@ -561,6 +581,36 @@ impl ThemeDialog {
                 self.measure();
                 return Action::None;
             }
+            Message::AlertPosition(position) => self.draft.alerts.style.position = position,
+            Message::AlertMotion(motion) => self.draft.alerts.style.motion = motion,
+            Message::AlertDefaultRepeat(repeat) => self.draft.alerts.default_repeat = repeat,
+            Message::AlertFontSize(size) => self.draft.alerts.style.font_size = size,
+            Message::AlertSpeed(speed) => self.draft.alerts.style.speed_px_per_sec = speed,
+            Message::AlertDuration(secs) => self.draft.alerts.style.static_duration_secs = secs,
+            Message::AlertOpacity(opacity) => self.draft.alerts.style.background_opacity = opacity,
+            Message::AlertFadeMs(ms) => self.draft.alerts.style.fade_ms = ms,
+            Message::AlertFgHex(value) => {
+                if let Some(rgb) = Rgb::from_hex(&value) {
+                    self.draft.alerts.style.foreground = rgb;
+                }
+                self.alert_hex[0] = value;
+            }
+            Message::AlertFgColor(rgb) => {
+                self.draft.alerts.style.foreground = rgb;
+                self.alert_hex[0] = rgb.to_hex();
+            }
+            Message::AlertBgHex(value) => {
+                if let Some(rgb) = Rgb::from_hex(&value) {
+                    self.draft.alerts.style.background = rgb;
+                }
+                self.alert_hex[1] = value;
+            }
+            Message::AlertBgColor(rgb) => {
+                self.draft.alerts.style.background = rgb;
+                self.alert_hex[1] = rgb.to_hex();
+            }
+            Message::AlertShowOnBlack(value) => self.draft.alerts.show_on_black = value,
+            Message::AlertShowOnLogo(value) => self.draft.alerts.show_on_logo = value,
             Message::Reset => {
                 let defaults = Settings::default();
                 match self.category {
@@ -571,6 +621,13 @@ impl ThemeDialog {
                     Category::Labels => {
                         self.draft.labels = defaults.labels;
                         self.sync_labels();
+                    }
+                    Category::Alerts => {
+                        self.draft.alerts = sdw_core::AlertSettings {
+                            presets: std::mem::take(&mut self.draft.alerts.presets),
+                            ..defaults.alerts
+                        };
+                        self.sync_alert_hex();
                     }
                     Category::General => {
                         self.draft.general = sdw_core::settings::GeneralSettings {
@@ -620,6 +677,10 @@ impl ThemeDialog {
                     .flatten()
                     .any(|value| Rgb::from_hex(value).is_none())
                     || Rgb::from_hex(&self.logo_hex).is_none()
+                    || self
+                        .alert_hex
+                        .iter()
+                        .any(|value| Rgb::from_hex(value).is_none())
                 {
                     self.error = Some(t().settings.invalid_color.into());
                     return Action::None;
@@ -654,6 +715,7 @@ impl ThemeDialog {
         self.error = None;
         self.sync_margins();
         self.sync_logo_hex();
+        self.sync_alert_hex();
         self.sync_labels();
         self.sync_transitions();
         self.sync_hex(ContentKind::Song);

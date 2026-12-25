@@ -1,6 +1,7 @@
 use std::fmt;
 use std::ops::RangeInclusive;
 
+use crate::alert::AlertSettings;
 use crate::labels::LabelSettings;
 use crate::theme::{
     BODY_SIZE, CANVAS_WIDTH, FOOTER_SIZE, LINE_HEIGHT, MARGIN, MAX_CHARS, MAX_LINES, Rgb, Styles,
@@ -14,6 +15,7 @@ pub struct Settings {
     pub output: OutputSettings,
     pub labels: LabelSettings,
     pub transitions: TransitionSettings,
+    pub alerts: AlertSettings,
 }
 
 impl Settings {
@@ -22,6 +24,7 @@ impl Settings {
         self.general = self.general.clamped();
         self.labels = self.labels.clamped();
         self.transitions = self.transitions.clamped();
+        self.alerts = self.alerts.clamped();
         self.output.layout = self.output.layout.clamped();
         self.output.logo_background = self.output.logo_background.clamped();
         self.output.monitor = self.output.monitor.filter(MonitorPreference::is_valid);
@@ -42,6 +45,7 @@ impl Settings {
     pub fn validate(&self) -> Result<(), SettingsError> {
         self.labels.validate()?;
         self.transitions.validate()?;
+        self.alerts.validate()?;
         let themes = [&self.styles.song.theme, &self.styles.scripture.theme];
         let valid_themes = themes.into_iter().all(|theme| {
             BODY_SIZE.contains(&theme.body_size)
@@ -89,11 +93,13 @@ pub enum SettingsError {
     InvalidLabels,
     ConflictingLabels,
     InvalidTransitions,
+    InvalidAlerts,
 }
 
 impl fmt::Display for SettingsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidAlerts => f.write_str("Alert settings contain an invalid value."),
             Self::InvalidTransitions => {
                 f.write_str("Transition duration must be 100 to 2000 milliseconds in steps of 50.")
             }

@@ -2,6 +2,9 @@ use std::io;
 use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
+use sdw_core::alert::{
+    AlertMotion, AlertPosition, AlertPreset, AlertRepeat, AlertSettings, AlertStyle,
+};
 use sdw_core::labels::{LabelRule, LabelSettings};
 use sdw_core::settings::{
     CanvasFormat, FontSpec, FontWeight, GeneralSettings, MonitorPreference, OutputLayout,
@@ -108,6 +111,8 @@ struct SettingsDto {
     labels: Option<LabelsDto>,
     #[serde(deserialize_with = "optional_preference")]
     transitions: Option<TransitionsDto>,
+    #[serde(deserialize_with = "optional_preference")]
+    alerts: Option<AlertsDto>,
 }
 
 impl From<&Settings> for SettingsDto {
@@ -128,6 +133,7 @@ impl From<&Settings> for SettingsDto {
             },
             labels: Some(LabelsDto::from(&settings.labels)),
             transitions: Some(TransitionsDto::from(settings.transitions)),
+            alerts: Some(AlertsDto::from(&settings.alerts)),
         }
     }
 }
@@ -170,6 +176,10 @@ impl SettingsDto {
                 .transitions
                 .map(TransitionsDto::into_transitions)
                 .unwrap_or(defaults.transitions),
+            alerts: match self.alerts {
+                Some(dto) => dto.into_alerts(defaults.alerts),
+                None => defaults.alerts,
+            },
         }
     }
 }
@@ -312,6 +322,190 @@ impl TransitionDto {
         spec.validate().ok()?;
         Some(spec)
     }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct AlertsDto {
+    #[serde(deserialize_with = "optional_preference")]
+    style: Option<AlertStyleDto>,
+    #[serde(deserialize_with = "optional_preference")]
+    default_repeat: Option<AlertRepeatDto>,
+    show_on_logo: Option<bool>,
+    show_on_black: Option<bool>,
+    #[serde(deserialize_with = "optional_preference")]
+    presets: Option<Vec<AlertPresetDto>>,
+}
+
+impl From<&AlertSettings> for AlertsDto {
+    fn from(settings: &AlertSettings) -> Self {
+        Self {
+            style: Some(AlertStyleDto::from(&settings.style)),
+            default_repeat: Some(AlertRepeatDto::from(settings.default_repeat)),
+            show_on_logo: Some(settings.show_on_logo),
+            show_on_black: Some(settings.show_on_black),
+            presets: Some(
+                settings
+                    .presets
+                    .iter()
+                    .map(|preset| AlertPresetDto {
+                        label: preset.label.clone(),
+                        text: preset.text.clone(),
+                        background: preset.background.map(Rgb::to_hex),
+                    })
+                    .collect(),
+            ),
+        }
+    }
+}
+
+impl AlertsDto {
+    fn into_alerts(self, defaults: AlertSettings) -> AlertSettings {
+        AlertSettings {
+            style: match self.style {
+                Some(dto) => dto.into_style(defaults.style),
+                None => defaults.style,
+            },
+            default_repeat: self
+                .default_repeat
+                .and_then(AlertRepeatDto::into_repeat)
+                .unwrap_or(defaults.default_repeat),
+            show_on_logo: self.show_on_logo.unwrap_or(defaults.show_on_logo),
+            show_on_black: self.show_on_black.unwrap_or(defaults.show_on_black),
+            presets: self
+                .presets
+                .map(|presets| {
+                    presets
+                        .into_iter()
+                        .filter_map(|preset| {
+                            let bg = preset.background.as_deref().and_then(Rgb::from_hex);
+                            AlertPreset::with_background(preset.label, preset.text, bg)
+                        })
+                        .collect()
+                })
+                .unwrap_or(defaults.presets),
+        }
+        .clamped()
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct AlertStyleDto {
+    position: Option<String>,
+    motion: Option<String>,
+    font_size: Option<f32>,
+    padding_x: Option<f32>,
+    padding_y: Option<f32>,
+    speed_px_per_sec: Option<f32>,
+    static_duration_secs: Option<u16>,
+    foreground: Option<String>,
+    background: Option<String>,
+    background_opacity: Option<f32>,
+    fade_ms: Option<u16>,
+}
+
+impl From<&AlertStyle> for AlertStyleDto {
+    fn from(style: &AlertStyle) -> Self {
+        Self {
+            position: Some(
+                match style.position {
+                    AlertPosition::Top => "top",
+                    AlertPosition::Bottom => "bottom",
+                }
+                .into(),
+            ),
+            motion: Some(
+                match style.motion {
+                    AlertMotion::Scroll => "scroll",
+                    AlertMotion::Static => "static",
+                }
+                .into(),
+            ),
+            font_size: Some(style.font_size),
+            padding_x: Some(style.padding_x),
+            padding_y: Some(style.padding_y),
+            speed_px_per_sec: Some(style.speed_px_per_sec),
+            static_duration_secs: Some(style.static_duration_secs),
+            foreground: Some(style.foreground.to_hex()),
+            background: Some(style.background.to_hex()),
+            background_opacity: Some(style.background_opacity),
+            fade_ms: Some(style.fade_ms),
+        }
+    }
+}
+
+impl AlertStyleDto {
+    fn into_style(self, defaults: AlertStyle) -> AlertStyle {
+        AlertStyle {
+            position: match self.position.as_deref() {
+                Some("top") => AlertPosition::Top,
+                Some("bottom") => AlertPosition::Bottom,
+                _ => defaults.position,
+            },
+            motion: match self.motion.as_deref() {
+                Some("scroll") => AlertMotion::Scroll,
+                Some("static") => AlertMotion::Static,
+                _ => defaults.motion,
+            },
+            font_size: self.font_size.unwrap_or(defaults.font_size),
+            padding_x: self.padding_x.unwrap_or(defaults.padding_x),
+            padding_y: self.padding_y.unwrap_or(defaults.padding_y),
+            speed_px_per_sec: self.speed_px_per_sec.unwrap_or(defaults.speed_px_per_sec),
+            static_duration_secs: self
+                .static_duration_secs
+                .unwrap_or(defaults.static_duration_secs),
+            foreground: self
+                .foreground
+                .as_deref()
+                .and_then(Rgb::from_hex)
+                .unwrap_or(defaults.foreground),
+            background: self
+                .background
+                .as_deref()
+                .and_then(Rgb::from_hex)
+                .unwrap_or(defaults.background),
+            background_opacity: self
+                .background_opacity
+                .unwrap_or(defaults.background_opacity),
+            fade_ms: self.fade_ms.unwrap_or(defaults.fade_ms),
+        }
+        .clamped()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", content = "times", rename_all = "lowercase")]
+enum AlertRepeatDto {
+    Times(u8),
+    Infinite,
+}
+
+impl From<AlertRepeat> for AlertRepeatDto {
+    fn from(repeat: AlertRepeat) -> Self {
+        match repeat {
+            AlertRepeat::Times(times) => Self::Times(times),
+            AlertRepeat::Infinite => Self::Infinite,
+        }
+    }
+}
+
+impl AlertRepeatDto {
+    fn into_repeat(self) -> Option<AlertRepeat> {
+        let repeat = match self {
+            Self::Times(times) => AlertRepeat::Times(times),
+            Self::Infinite => AlertRepeat::Infinite,
+        };
+        repeat.is_valid().then_some(repeat)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct AlertPresetDto {
+    label: Box<str>,
+    text: Box<str>,
+    #[serde(default)]
+    background: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -1269,5 +1463,55 @@ mod tests {
 
         store_raw_setting(&library, SETTINGS_KEY, r#"{"general":{"ui_scale":300}}"#);
         assert_eq!(library.settings().unwrap().general.ui_scale, 150);
+    }
+
+    #[test]
+    fn alerts_settings_round_trip_and_fallback() {
+        use sdw_core::{AlertMotion, AlertPosition, AlertPreset, AlertRepeat};
+
+        let mut library = Library::open_in_memory().unwrap();
+        let mut saved = sdw_core::Settings::default();
+        saved.alerts.style.position = AlertPosition::Top;
+        saved.alerts.style.motion = AlertMotion::Static;
+        saved.alerts.style.font_size = 64.0;
+        saved.alerts.style.speed_px_per_sec = 260.0;
+        saved.alerts.style.static_duration_secs = 12;
+        saved.alerts.style.foreground = Rgb::from_rgb8(255, 240, 180);
+        saved.alerts.style.background = Rgb::from_rgb8(120, 20, 20);
+        saved.alerts.style.background_opacity = 0.85;
+        saved.alerts.style.fade_ms = 400;
+        saved.alerts.default_repeat = AlertRepeat::Infinite;
+        saved.alerts.show_on_black = false;
+        saved.alerts.show_on_logo = true;
+        saved.alerts.presets = vec![
+            AlertPreset::with_background(
+                "Parkir",
+                "Mohon pindahkan B 1234 XY",
+                Some(Rgb::from_rgb8(153, 27, 27)),
+            )
+            .unwrap(),
+        ];
+
+        library.save_settings(&saved).unwrap();
+        assert_eq!(library.settings().unwrap().alerts, saved.alerts);
+
+        store_raw_setting(
+            &library,
+            SETTINGS_KEY,
+            r#"{"alerts":{"style":{"position":"middle","font_size":999,"background":"bad"},"default_repeat":{"kind":"times","times":99},"presets":[{"label":"   ","text":"  Hello   world  "},{"label":"Empty","text":"   "}]}}"#,
+        );
+        let recovered = library.settings().unwrap().alerts;
+        assert_eq!(recovered.style.position, AlertPosition::Bottom);
+        assert_eq!(recovered.style.font_size, 120.0);
+        assert_eq!(
+            recovered.style.background,
+            sdw_core::AlertStyle::default().background
+        );
+        assert_eq!(recovered.default_repeat, AlertRepeat::Times(2));
+        assert!(recovered.show_on_black);
+        assert!(recovered.show_on_logo);
+        assert_eq!(recovered.presets.len(), 1);
+        assert_eq!(&*recovered.presets[0].label, "Hello world");
+        assert_eq!(&*recovered.presets[0].text, "Hello world");
     }
 }

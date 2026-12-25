@@ -70,6 +70,7 @@ impl ThemeDialog {
                         Category::Scripture => icon::BOOK_OPEN,
                         Category::Labels => icon::TAG,
                         Category::Transitions => icon::PLAY,
+                        Category::Alerts => icon::INFO,
                     };
                     let selected = self.category == category;
                     list.push(
@@ -111,6 +112,9 @@ impl ThemeDialog {
     fn preview(&self, sheet_width: f32) -> Element<'_, Message> {
         if self.category == Category::Transitions {
             return self.transition_preview(sheet_width);
+        }
+        if self.category == Category::Alerts {
+            return self.alerts_preview(sheet_width);
         }
         let theme = self.preview_settings.styles.theme(self.kind);
         let inner = sheet_width - SIDEBAR_WIDTH - FORM_WIDTH - 2.0 - PADDING * 2.0;
