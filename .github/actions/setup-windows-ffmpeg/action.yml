@@ -5,8 +5,8 @@ runs:
   steps:
     - shell: pwsh
       env:
-        FFMPEG_WIN_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-16-15-29/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-lgpl-shared-9.0.zip
-        FFMPEG_WIN_SHA256: bc661777e3aeb29cbd9e68f8b29a4ea1b54cc0db0373ff447085e5cb4ef307b3
+        FFMPEG_WIN_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-shared-9.0.zip
+        FFMPEG_WIN_SHA256: e907b01fa4783913151237e37df2a10fa97d99a1598a021bf59d4ae62ffed4c0
       run: |
         $archive = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
         Invoke-WebRequest -Uri $env:FFMPEG_WIN_URL -OutFile $archive

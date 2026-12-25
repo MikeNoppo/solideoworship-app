@@ -50,10 +50,10 @@ Fork the repository and create your branch from `main`.
 Prerequisites:
 
 - [Rust](https://rustup.rs) (`rustup` automatically installs the pinned toolchain from `rust-toolchain.toml`)
-- A C compiler for bundled SQLite:
-  - **Windows:** Visual Studio Build Tools
-  - **macOS:** Xcode Command Line Tools
-  - **Linux:** `libxcb1-dev` and standard C build tools
+- A C compiler for bundled SQLite and FFmpeg development libraries:
+  - **Windows:** Visual Studio Build Tools and the FFmpeg SDK configured in `.github/actions/setup-windows-ffmpeg/action.yml` (`FFMPEG_BIN_DIR`, `FFMPEG_INCLUDE_DIR`, `FFMPEG_LIB_DIR`)
+  - **macOS:** Xcode Command Line Tools, Homebrew `ffmpeg`, and `pkg-config`
+  - **Linux:** `libxcb1-dev`, `libasound2-dev`, `pkg-config`, `libavcodec-dev`, `libavfilter-dev`, `libavformat-dev`, `libavutil-dev`, `libswscale-dev`, `libswresample-dev`, and standard C build tools
 
 ```sh
 git clone https://github.com/MikeNoppo/solideoworship-app.git
