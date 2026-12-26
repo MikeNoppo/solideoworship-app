@@ -7,6 +7,7 @@ use sdw_core::slide::ContentKind;
 use sdw_core::{MediaKind, OutputState, Presentation, ScheduledItem, Settings, Song};
 use sdw_library::{
     BibleBook, BibleId, BibleSummary, ImportReport, MediaId, MediaSummary, SongId, SongSummary,
+    VerseHit,
 };
 use sdw_media::ImageCacheKey;
 
@@ -255,6 +256,7 @@ pub enum Message {
     BiblesLoaded(Outcome<Vec<BibleSummary>>),
     BibleIndexLoaded(BibleId, Outcome<Vec<BibleBook>>),
     PassageFound(BibleId, Reference, Outcome<Option<Passage>>),
+    VersesFound(BibleId, Box<str>, Outcome<Vec<VerseHit>>),
     BibleManagerRequested,
     BibleManager(bible_manager::Message),
     BibleImported(u64, Outcome<ImportReport>),
@@ -418,6 +420,7 @@ impl Message {
             | Self::Bible(..)
             | Self::BiblesLoaded(..)
             | Self::PassageFound(..)
+            | Self::VersesFound(..)
             | Self::BibleManagerRequested
             | Self::BibleImported(..)
             | Self::BibleDeleted(..)

@@ -236,7 +236,8 @@
     "not_saved": "Tidak disimpan",
     "name_taken": "nama file itu sudah dipakai",
     "unsaved_changes": "{name} punya perubahan yang belum disimpan",
-    "zoom": "Zoom {percent}%"
+    "zoom": "Zoom {percent}%",
+    "hits_hint": "tekan Enter untuk membuka hasil teratas"
   },
   "unsaved": {
     "title": "Simpan perubahan pada “{name}”?",
@@ -445,14 +446,14 @@
     "locked_hint": "Kotak terkunci tidak dapat digeser atau diubah ukurannya."
   },
   "bible": {
-    "reference_placeholder": "Referensi, mis. Yoh 3:16-18",
+    "reference_placeholder": "Referensi atau isi ayat, mis. Yoh 3:16-18",
     "add": "Tambahkan ke susunan acara",
     "no_translation": "Tidak ada",
     "no_bibles_title": "Belum ada terjemahan Alkitab",
     "no_bibles_body": "Alkitab tidak disertakan di aplikasi karena hak cipta penerbitnya. Impor file Zefania XML milik Anda.",
     "import_bible": "Impor Alkitab",
     "idle_title": "Cari perikop",
-    "idle_body": "Ketik referensi, lalu tekan Enter untuk menambahkannya ke susunan acara. Nama kitab memakai bahasa Indonesia.",
+    "idle_body": "Ketik referensi, atau kata-kata dari ayatnya. Tekan Enter untuk menambahkan perikop ke susunan acara. Nama kitab memakai bahasa Indonesia.",
     "looking_up": "Mencari {reference} di {bible}…",
     "becomes_one": "menjadi {count} slide",
     "becomes_other": "menjadi {count} slide",
@@ -474,7 +475,15 @@
     "shrink_range": "Kurangi ayat",
     "extend_range": "Tambah ayat berikutnya",
     "pick_book": "Pilih kitab",
-    "pick_chapter": "Pilih pasal"
+    "pick_chapter": "Pilih pasal",
+    "text_search": "Isi ayat",
+    "search_text": "Cari di isi ayat",
+    "search_failed": "Pencarian ayat gagal",
+    "no_hits_title": "Tidak ada ayat yang memuat “{query}”",
+    "no_hits_body": "Tidak ada ayat di {bible} yang memuat semua kata ini. Jika maksud Anda referensi, periksa nama kitabnya, misalnya Yoh 3:16.",
+    "hits_hint": "Klik ayat untuk membukanya. Enter membuka hasil teratas.",
+    "hits_truncated": "Hanya hasil teratas yang ditampilkan. Tambahkan kata lain untuk mempersempit pencarian.",
+    "back_to_hits": "Kembali ke hasil"
   },
   "bible_manager": {
     "copyright_note": "Alkitab tidak disertakan di aplikasi karena hak cipta penerbitnya. Impor file Zefania XML milik Anda sendiri, berenkoding UTF-8.",
