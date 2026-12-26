@@ -21,7 +21,7 @@ pub fn transport_bar<'a>(app: &'a App, slot: MediaSlot) -> Option<Element<'a, Me
         Tone::Secondary,
         Some(if is_playing { icon::SQUARE } else { icon::PLAY }),
         if is_playing {
-            t().slides.pause
+            t().common.pause
         } else {
             t().slides.play
         },

@@ -14,7 +14,9 @@
     "verses_one": "{count} ayat",
     "verses_other": "{count} ayat",
     "digit_group": ".",
-    "undo": "Urungkan"
+    "undo": "Urungkan",
+    "pause": "Jeda",
+    "reset": "Reset"
   },
   "app": {
     "output_window_title": "SolideoWorship — Output",
@@ -179,7 +181,6 @@
     "nothing_to_preview": "Belum ada yang bisa di-preview",
     "nothing_to_preview_body": "Pilih item dari susunan acara, atau tambahkan dari library di bawah.",
     "play": "Putar",
-    "pause": "Jeda",
     "stop": "Henti",
     "mute": "Bisukan",
     "unmute": "Bunyikan",
@@ -392,7 +393,6 @@
   "format": {
     "target_body": "Lirik",
     "target_footer": "Copyright",
-    "reset": "Reset",
     "tab_style": "Gaya",
     "tab_text": "Teks",
     "tab_arrange": "Atur",

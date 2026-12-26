@@ -540,12 +540,12 @@ impl AlertDialog {
 
         let position_row = row![
             ui::eyebrow(t().alert.position).width(68),
-            chip(
+            ui::chip(
                 AlertPosition::Top.label(),
                 self.position == AlertPosition::Top,
                 Message::PositionSelected(AlertPosition::Top),
             ),
-            chip(
+            ui::chip(
                 AlertPosition::Bottom.label(),
                 self.position == AlertPosition::Bottom,
                 Message::PositionSelected(AlertPosition::Bottom),
@@ -556,12 +556,12 @@ impl AlertDialog {
 
         let motion_row = row![
             ui::eyebrow(t().alert.motion).width(68),
-            chip(
+            ui::chip(
                 AlertMotion::Scroll.label(),
                 self.motion == AlertMotion::Scroll,
                 Message::MotionSelected(AlertMotion::Scroll),
             ),
-            chip(
+            ui::chip(
                 AlertMotion::Static.label(),
                 self.motion == AlertMotion::Static,
                 Message::MotionSelected(AlertMotion::Static),
@@ -576,7 +576,7 @@ impl AlertDialog {
                 .align_y(Center),
             |list, choice| {
                 let caption = repeat_label(choice);
-                list.push(chip(
+                list.push(ui::chip(
                     caption,
                     self.repeat == choice,
                     Message::RepeatSelected(choice),
@@ -965,30 +965,6 @@ fn template_row<'a>(
     .padding([2, 4])
     .width(Fill)
     .style(style::boxed(Some(style::RAISED), style::BORDER, 8.0))
-    .into()
-}
-
-fn chip<'a>(caption: &'static str, selected: bool, on_press: Message) -> Element<'a, Message> {
-    button(label(
-        caption,
-        12.0,
-        if selected {
-            style::SEMIBOLD
-        } else {
-            style::MEDIUM
-        },
-        if selected { style::TEXT } else { style::TEXT_2 },
-    ))
-    .padding([5, 10])
-    .on_press(on_press)
-    .style(style::pressable(
-        if selected {
-            Tone::Selected
-        } else {
-            Tone::Secondary
-        },
-        6.0,
-    ))
     .into()
 }
 

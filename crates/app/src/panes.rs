@@ -15,11 +15,13 @@ use sdw_core::labels::{LabelRule, LabelSettings};
 use sdw_core::slide::{ContentKind, Slide, SlideDeck};
 use sdw_core::theme::SlideTheme;
 
+use crate::display::Display;
 use crate::i18n::t;
+use crate::icon;
 use crate::render::slide;
 use crate::splitter;
 use crate::style::{self, Tone};
-use crate::ui;
+use crate::ui::{self, label};
 
 pub const COMPACT_BELOW: f32 = 1360.0;
 const MIN_SCHEDULE_WIDTH: f32 = 180.0;
@@ -241,6 +243,73 @@ pub fn label_chip<'a, M: 'a>(
             .into(),
         None => chip.into(),
     }
+}
+
+pub fn screen_option<'a, M: Clone + 'a>(
+    display: &'a Display,
+    detail: &'a str,
+    is_selected: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let glyph = if display.is_builtin {
+        icon::LAPTOP
+    } else {
+        icon::MONITOR
+    };
+
+    let enabled = on_press.is_some();
+
+    button(
+        row![
+            icon::view(
+                glyph,
+                16.0,
+                style::fade(
+                    if is_selected {
+                        style::TEXT
+                    } else {
+                        style::TEXT_2
+                    },
+                    enabled
+                )
+            ),
+            column![
+                label(
+                    &display.name,
+                    13.0,
+                    if is_selected {
+                        style::SEMIBOLD
+                    } else {
+                        style::MEDIUM
+                    },
+                    style::fade(style::TEXT, enabled),
+                ),
+                label(
+                    detail,
+                    12.0,
+                    style::INTER,
+                    style::fade(style::TEXT_3, enabled)
+                ),
+            ]
+            .spacing(2)
+            .width(Fill),
+        ]
+        .push(is_selected.then(|| icon::view(icon::CHECK, 14.0, style::TEXT)))
+        .spacing(10)
+        .align_y(Center),
+    )
+    .width(Fill)
+    .padding([8, 10])
+    .on_press_maybe(on_press)
+    .style(style::pressable(
+        if is_selected {
+            Tone::Selected
+        } else {
+            Tone::Row
+        },
+        6.0,
+    ))
+    .into()
 }
 
 pub struct Card<'a> {

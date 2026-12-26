@@ -14,7 +14,9 @@
     "verses_one": "{count} verse",
     "verses_other": "{count} verses",
     "digit_group": ",",
-    "undo": "Undo"
+    "undo": "Undo",
+    "pause": "Pause",
+    "reset": "Reset"
   },
   "app": {
     "output_window_title": "SolideoWorship — Output",
@@ -179,7 +181,6 @@
     "nothing_to_preview": "Nothing to preview",
     "nothing_to_preview_body": "Select an item from the schedule, or add one from the library below.",
     "play": "Play",
-    "pause": "Pause",
     "stop": "Stop",
     "mute": "Mute",
     "unmute": "Unmute",
@@ -392,7 +393,6 @@
   "format": {
     "target_body": "Body",
     "target_footer": "Copyright",
-    "reset": "Reset",
     "tab_style": "Style",
     "tab_text": "Text",
     "tab_arrange": "Arrange",

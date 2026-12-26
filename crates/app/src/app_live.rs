@@ -234,20 +234,7 @@ impl App {
     }
 
     pub(crate) fn apply_displays(&mut self, displays: Vec<Display>) -> Task<Message> {
-        let lost = match self.output_display {
-            Some(id) => match same_screen(&self.displays, &displays, id) {
-                Some(current) => {
-                    self.output_display = Some(current);
-                    None
-                }
-                None => self
-                    .displays
-                    .iter()
-                    .find(|display| display.id == id)
-                    .map(|display| display.name.clone()),
-            },
-            None => None,
-        };
+        let lost = track_screen(&self.displays, &displays, &mut self.output_display);
 
         if lost.is_some() {
             self.disconnected = lost.clone();
@@ -393,6 +380,20 @@ impl App {
         }
 
         Task::none()
+    }
+}
+
+fn track_screen(old: &[Display], new: &[Display], tracked: &mut Option<u32>) -> Option<Box<str>> {
+    let id = (*tracked)?;
+    match same_screen(old, new, id) {
+        Some(current) => {
+            *tracked = Some(current);
+            None
+        }
+        None => old
+            .iter()
+            .find(|display| display.id == id)
+            .map(|display| display.name.clone()),
     }
 }
 
