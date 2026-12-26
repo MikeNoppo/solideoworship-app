@@ -237,7 +237,8 @@
     "not_saved": "Not saved",
     "name_taken": "that file name is already taken",
     "unsaved_changes": "{name} has unsaved changes",
-    "zoom": "Zoom {percent}%"
+    "zoom": "Zoom {percent}%",
+    "hits_hint": "press Enter to open the top result"
   },
   "unsaved": {
     "title": "Save changes to “{name}”?",
@@ -465,14 +466,14 @@
     "locked_hint": "Locked boxes cannot be moved or resized."
   },
   "bible": {
-    "reference_placeholder": "Reference, e.g. Yoh 3:16-18",
+    "reference_placeholder": "Reference or verse text, e.g. Yoh 3:16-18",
     "add": "Add to schedule",
     "no_translation": "None",
     "no_bibles_title": "No Bible translations yet",
     "no_bibles_body": "Bibles aren't bundled with the app because of their publishers' copyright. Import a Zefania XML file you own.",
     "import_bible": "Import Bible",
     "idle_title": "Look up a passage",
-    "idle_body": "Type a reference, then press Enter to add it to the schedule. Book names are Indonesian.",
+    "idle_body": "Type a reference, or words from the verse. Press Enter to add the passage to the schedule. Book names are Indonesian.",
     "looking_up": "Looking up {reference} in {bible}…",
     "becomes_one": "becomes {count} slide",
     "becomes_other": "becomes {count} slides",
@@ -494,7 +495,15 @@
     "shrink_range": "Fewer verses",
     "extend_range": "Include next verse",
     "pick_book": "Pick a book",
-    "pick_chapter": "Pick a chapter"
+    "pick_chapter": "Pick a chapter",
+    "text_search": "Verse text",
+    "search_text": "Search verse text",
+    "search_failed": "The verses could not be searched",
+    "no_hits_title": "No verse contains “{query}”",
+    "no_hits_body": "No verse in {bible} has all of these words. If you meant a reference, check the book name, for example Yoh 3:16.",
+    "hits_hint": "Click a verse to open it. Enter opens the top result.",
+    "hits_truncated": "Only the top results are shown. Add another word to narrow the search.",
+    "back_to_hits": "Back to results"
   },
   "bible_manager": {
     "copyright_note": "Bibles aren't bundled with the app because of their publishers' copyright. Import a Zefania XML file you own, UTF-8 encoded.",

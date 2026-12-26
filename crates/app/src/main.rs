@@ -1031,8 +1031,13 @@ impl App {
                     self.dismiss_menus();
                 }
 
+                let focus = if message.returns_to_input() {
+                    operation::focus(bible_tab::INPUT)
+                } else {
+                    Task::none()
+                };
                 let action = self.bible.update(message);
-                Task::batch([self.bible_action(action), self.load_bible_index()])
+                Task::batch([self.bible_action(action), self.load_bible_index(), focus])
             }
             Message::BiblesLoaded(result) => match result {
                 Ok(bibles) => {
@@ -1062,6 +1067,10 @@ impl App {
                     result,
                     &self.settings.styles.scripture,
                 );
+                self.bible_action(action)
+            }
+            Message::VersesFound(bible, query, result) => {
+                let action = self.bible.verses_found(bible, &query, result);
                 self.bible_action(action)
             }
             Message::BibleManagerRequested => {
@@ -1586,6 +1595,16 @@ impl App {
                         Err(error) => Err(error),
                     },
                     move |result| Message::PassageFound(bible, reference, result),
+                )
+            }
+            bible_tab::Action::Search(bible, query) => {
+                let job_query = query.clone();
+
+                self.store.run(
+                    move |library| {
+                        library.search_verses(bible, &job_query, bible_tab::SEARCH_LIMIT + 1)
+                    },
+                    move |result| Message::VersesFound(bible, query, result),
                 )
             }
             bible_tab::Action::Add(passage) => {
