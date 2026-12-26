@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::format::SlideFormat;
 use crate::media::{BackgroundMedia, MediaRef};
-use crate::theme::{CANVAS_WIDTH, SlideTheme};
+use crate::theme::{CANVAS_WIDTH, ParallelLayout, SlideTheme};
 
 pub const MIN_BOX_SIZE: f32 = 0.08;
 
@@ -67,9 +67,16 @@ impl SlideBox {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParallelBody {
+    pub text: Box<str>,
+    pub layout: ParallelLayout,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Slide {
     pub body: Box<str>,
+    pub parallel: Option<ParallelBody>,
     pub label: Option<Box<str>>,
     pub header: Option<Box<str>>,
     pub footer: Option<Box<str>>,

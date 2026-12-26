@@ -25,6 +25,6 @@ pub use live::{OutputState, Presentation};
 pub use media::{BackgroundMedia, MediaExt, MediaFit, MediaHash, MediaKind, MediaRef};
 pub use schedule::{ScheduleItem, ScheduledItem};
 pub use settings::Settings;
-pub use slide::{ContentKind, Slide, SlideBox, SlideDeck, SlideSection};
+pub use slide::{ContentKind, ParallelBody, Slide, SlideBox, SlideDeck, SlideSection};
 pub use song::{Song, SongSlide};
-pub use theme::{ReferenceFormat, ReferencePosition, SlideTheme, Styles};
+pub use theme::{ParallelLayout, ReferenceFormat, ReferencePosition, SlideTheme, Styles};

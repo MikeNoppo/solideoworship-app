@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU8;
 use std::str::FromStr;
@@ -508,6 +509,29 @@ pub struct Passage {
     reference: Reference,
     translation: Box<str>,
     verses: Box<[Verse]>,
+    parallel: Option<Parallel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parallel {
+    translation: Box<str>,
+    verses: Box<[Verse]>,
+}
+
+impl Parallel {
+    pub fn translation(&self) -> &str {
+        &self.translation
+    }
+
+    pub fn verses(&self) -> &[Verse] {
+        &self.verses
+    }
+}
+
+fn is_ascending(verses: &[Verse]) -> bool {
+    verses
+        .windows(2)
+        .all(|pair| pair[0].position() < pair[1].position())
 }
 
 impl Passage {
@@ -516,13 +540,10 @@ impl Passage {
         let (end_chapter, last) = verses.last()?.position();
 
         let numbered = verses.iter().all(|verse| verse.number > 0);
-        let ascending = verses
-            .windows(2)
-            .all(|pair| pair[0].position() < pair[1].position());
         let inside =
             reference.contains((chapter, first)) && reference.contains((end_chapter, last));
 
-        if !numbered || !ascending || !inside {
+        if !numbered || !is_ascending(&verses) || !inside {
             return None;
         }
 
@@ -537,7 +558,47 @@ impl Passage {
             reference,
             translation: translation.trim().into(),
             verses: verses.into_boxed_slice(),
+            parallel: None,
         })
+    }
+
+    pub fn with_parallel(mut self, translation: &str, mut verses: Vec<Verse>) -> Self {
+        let chapters = self.reference.chapter..=self.reference.end_chapter;
+        verses.retain(|verse| verse.number > 0 && chapters.contains(&verse.chapter));
+
+        self.parallel = (!verses.is_empty() && is_ascending(&verses)).then(|| Parallel {
+            translation: translation.trim().into(),
+            verses: verses.into_boxed_slice(),
+        });
+        self
+    }
+
+    pub fn parallel(&self) -> Option<&Parallel> {
+        self.parallel.as_ref()
+    }
+
+    pub fn parallel_verses(&self, index: usize) -> &[Verse] {
+        let Some(parallel) = &self.parallel else {
+            return &[];
+        };
+        let boundary = |index: usize| match self.verses.get(index) {
+            _ if index == 0 => 0,
+            Some(verse) => parallel
+                .verses
+                .partition_point(|other| other.position() < verse.position()),
+            None => parallel.verses.len(),
+        };
+
+        &parallel.verses[boundary(index)..boundary(index + 1)]
+    }
+
+    pub fn translations(&self) -> Cow<'_, str> {
+        match &self.parallel {
+            Some(parallel) => {
+                Cow::Owned(format!("{} / {}", self.translation, parallel.translation))
+            }
+            None => Cow::Borrowed(&self.translation),
+        }
     }
 
     pub fn reference(&self) -> &Reference {
@@ -928,6 +989,50 @@ mod tests {
                 Passage::new(Reference::parse(input).unwrap(), "TB", positions(verses)).unwrap();
 
             assert_eq!(passage.reference().to_string(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn parallel_verses_follow_the_verse_that_covers_them() {
+        let passage = Passage::new(
+            Reference::parse("Kej 1:29-2:2").unwrap(),
+            "TB",
+            positions(&[(1, 29), (1, 31), (2, 1), (2, 2)]),
+        )
+        .unwrap()
+        .with_parallel(
+            " NIV ",
+            positions(&[(1, 29), (1, 30), (1, 31), (1, 32), (2, 2), (2, 3), (3, 1)]),
+        );
+        let covered = |index| {
+            passage
+                .parallel_verses(index)
+                .iter()
+                .map(Verse::position)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(passage.translations(), "TB / NIV");
+        assert_eq!(covered(0), [(1, 29), (1, 30)]);
+        assert_eq!(covered(1), [(1, 31), (1, 32)]);
+        assert_eq!(covered(2), []);
+        assert_eq!(covered(3), [(2, 2), (2, 3)]);
+    }
+
+    #[test]
+    fn unusable_parallel_verses_leave_a_single_translation() {
+        let passage = Passage::new(
+            Reference::parse("Kej 1:1").unwrap(),
+            "TB",
+            positions(&[(1, 1)]),
+        )
+        .unwrap();
+
+        for verses in [&[][..], &[(2, 1)][..], &[(1, 0)][..], &[(1, 2), (1, 1)][..]] {
+            let passage = passage.clone().with_parallel("NIV", positions(verses));
+
+            assert!(passage.parallel().is_none(), "{verses:?}");
+            assert_eq!(passage.translations(), "TB");
         }
     }
 

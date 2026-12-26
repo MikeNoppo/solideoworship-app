@@ -108,6 +108,13 @@ pub enum ReferenceFormat {
     MiddleDot,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParallelLayout {
+    #[default]
+    Stacked,
+    SideBySide,
+}
+
 // Reference canvas in which every theme size is expressed. The renderer scales from here,
 // so a small thumbnail, a large preview, and the projector output produce identical
 // layouts — WYSIWYG is guaranteed by the units, not by discipline.
@@ -219,6 +226,7 @@ pub struct ScriptureStyle {
     pub reference_position: ReferencePosition,
     pub reference_format: ReferenceFormat,
     pub one_verse_per_slide: bool,
+    pub parallel_layout: ParallelLayout,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -279,6 +287,7 @@ impl Default for Styles {
                 reference_position: ReferencePosition::Bottom,
                 reference_format: ReferenceFormat::Parentheses,
                 one_verse_per_slide: false,
+                parallel_layout: ParallelLayout::Stacked,
             },
             media: SlideTheme::media(),
         }
