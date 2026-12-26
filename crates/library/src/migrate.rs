@@ -9,6 +9,7 @@ const MIGRATIONS: &[&str] = &[
     V4_SONG_LAYOUT,
     V5_SONG_FORMAT,
     V6_MEDIA,
+    V7_VERSE_SEARCH,
 ];
 
 const V1_SONGS: &str = "
@@ -94,6 +95,28 @@ CREATE TABLE media (
 );
 
 CREATE INDEX media_kind_title ON media (kind, title COLLATE NOCASE);
+";
+
+const V7_VERSE_SEARCH: &str = "
+CREATE VIRTUAL TABLE verses_fts USING fts5 (
+    text,
+    content = '',
+    contentless_delete = 1,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+INSERT INTO verses_fts (rowid, text)
+SELECT (bible_id << 40) | (book << 32) | (chapter << 16) | verse, text FROM verses;
+
+CREATE TRIGGER verses_ai AFTER INSERT ON verses BEGIN
+    INSERT INTO verses_fts (rowid, text)
+    VALUES ((new.bible_id << 40) | (new.book << 32) | (new.chapter << 16) | new.verse, new.text);
+END;
+
+CREATE TRIGGER bibles_ad AFTER DELETE ON bibles BEGIN
+    DELETE FROM verses_fts
+    WHERE rowid BETWEEN old.id << 40 AND ((old.id + 1) << 40) - 1;
+END;
 ";
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), Error> {
@@ -184,5 +207,30 @@ mod tests {
             .unwrap();
         assert_eq!(title, "Existing");
         assert_eq!(format, None);
+    }
+
+    #[test]
+    fn v6_database_gains_a_search_index_for_imported_bibles() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (version, script) in (1..).zip(&MIGRATIONS[..6]) {
+            conn.execute_batch(script).unwrap();
+            conn.pragma_update(None, "user_version", version).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO bibles (id, abbreviation, title) VALUES (2, 'TB', 'TB');
+             INSERT INTO verses VALUES (2, 43, 3, 16, 'Karena begitu besar kasih Allah');",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let rowid: i64 = conn
+            .query_row(
+                "SELECT rowid FROM verses_fts WHERE verses_fts MATCH 'kasih'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(rowid, (2 << 40) | (43 << 32) | (3 << 16) | 16);
     }
 }

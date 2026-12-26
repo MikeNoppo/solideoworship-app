@@ -154,7 +154,7 @@ fn summary(row: &Row<'_>) -> rusqlite::Result<SongSummary> {
     })
 }
 
-fn match_expression(query: &str) -> Option<String> {
+pub(crate) fn match_expression(query: &str) -> Option<String> {
     let mut expression = String::new();
 
     for term in query

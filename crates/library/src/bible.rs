@@ -4,6 +4,7 @@ use std::io::BufRead;
 use rusqlite::OptionalExtension;
 use sdw_core::bible::{Book, Passage, Reference, Verse};
 
+use crate::songs::match_expression;
 use crate::zefania::ZefaniaReader;
 use crate::{Error, Library};
 
@@ -24,6 +25,12 @@ pub struct BibleSummary {
 pub struct BibleBook {
     pub book: Book,
     pub chapters: Vec<(u16, u16)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerseHit {
+    pub reference: Reference,
+    pub text: Box<str>,
 }
 
 impl fmt::Display for BibleSummary {
@@ -187,6 +194,48 @@ impl Library {
         }
 
         Passage::new(reference.clone(), &translation, verses).ok_or(Error::NotFound)
+    }
+
+    pub fn search_verses(
+        &self,
+        bible: BibleId,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<VerseHit>, Error> {
+        let Some(expression) = match_expression(query) else {
+            return Ok(Vec::new());
+        };
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+
+        let mut statement = self.conn.prepare_cached(
+            "SELECT verses.book, verses.chapter, verses.verse, verses.text
+             FROM verses_fts JOIN verses
+               ON verses.bible_id = ?2
+              AND verses.book = (verses_fts.rowid >> 32) & 255
+              AND verses.chapter = (verses_fts.rowid >> 16) & 65535
+              AND verses.verse = verses_fts.rowid & 65535
+             WHERE verses_fts MATCH ?1
+               AND verses_fts.rowid BETWEEN ?2 << 40 AND ((?2 + 1) << 40) - 1
+             ORDER BY bm25(verses_fts), verses_fts.rowid
+             LIMIT ?3",
+        )?;
+        let mut rows = statement.query((expression, bible.0, limit))?;
+        let mut hits = Vec::new();
+
+        while let Some(row) = rows.next()? {
+            let verse: u16 = row.get(2)?;
+            let reference = Book::from_number(row.get(0)?)
+                .and_then(|book| Reference::new(book, row.get(1).ok()?, Some((verse, verse))).ok());
+
+            if let Some(reference) = reference {
+                hits.push(VerseHit {
+                    reference,
+                    text: row.get::<_, String>(3)?.into_boxed_str(),
+                });
+            }
+        }
+
+        Ok(hits)
     }
 
     pub fn delete_bible(&mut self, id: BibleId) -> Result<(), Error> {
@@ -556,6 +605,94 @@ mod tests {
             library.passage(bible, &Reference::parse("Kej 1-2").unwrap()),
             Err(Error::PassageTooLong { limit: 500 })
         ));
+    }
+
+    const SEARCHABLE: &str = r#"<XMLBIBLE>
+        <BIBLEBOOK bnumber="45"><CHAPTER cnumber="3">
+            <VERS vnumber="23">Karena semua orang telah berbuat dosa</VERS>
+            <VERS vnumber="24">dan oleh kasih karunia telah dibenarkan dengan cuma-cuma</VERS>
+        </CHAPTER></BIBLEBOOK>
+        <BIBLEBOOK bnumber="49"><CHAPTER cnumber="2">
+            <VERS vnumber="8">Sebab karena kasih karunia kamu diselamatkan oleh iman</VERS>
+        </CHAPTER></BIBLEBOOK></XMLBIBLE>"#;
+
+    fn hits(library: &Library, bible: BibleId, query: &str) -> Vec<String> {
+        let mut hits: Vec<String> = library
+            .search_verses(bible, query, 100)
+            .unwrap()
+            .iter()
+            .map(|hit| hit.reference.to_string())
+            .collect();
+        hits.sort();
+        hits
+    }
+
+    #[test]
+    fn verse_text_search_matches_every_word_by_prefix() {
+        let mut library = Library::open_in_memory().unwrap();
+        let bible = library
+            .import_zefania(SEARCHABLE.as_bytes(), "TB")
+            .unwrap()
+            .bible
+            .id;
+
+        assert_eq!(
+            hits(&library, bible, "kasih karunia"),
+            ["Efesus 2:8", "Roma 3:24"]
+        );
+        assert_eq!(hits(&library, bible, "KASIH selamat"), [""; 0]);
+        assert_eq!(hits(&library, bible, "KARUNIA disela"), ["Efesus 2:8"]);
+        assert_eq!(hits(&library, bible, "\"cuma-cuma\""), ["Roma 3:24"]);
+        assert_eq!(library.search_verses(bible, "kasih", 1).unwrap().len(), 1);
+        assert_eq!(
+            &*library.search_verses(bible, "iman", 1).unwrap()[0].text,
+            "Sebab karena kasih karunia kamu diselamatkan oleh iman"
+        );
+    }
+
+    #[test]
+    fn verse_search_accepts_any_input() {
+        let (library, bible) = imported();
+
+        for query in ["", "  ", "\"", "*", "AND OR NOT", "text:kasih", "(", "-"] {
+            assert!(library.search_verses(bible, query, 10).is_ok(), "{query}");
+        }
+    }
+
+    #[test]
+    fn verse_search_stays_inside_the_selected_translation() {
+        let (mut library, first) = imported();
+        let second = library
+            .import_zefania(SEARCHABLE.as_bytes(), "OTHER")
+            .unwrap()
+            .bible
+            .id;
+
+        assert_eq!(hits(&library, first, "kasih"), ["Yohanes 3:16"]);
+        assert_eq!(hits(&library, second, "kasih"), ["Efesus 2:8", "Roma 3:24"]);
+    }
+
+    #[test]
+    fn deleting_a_translation_clears_its_search_index() {
+        let (mut library, first) = imported();
+        library.delete_bible(first).unwrap();
+        let second = library
+            .import_zefania(SEARCHABLE.as_bytes(), "TB")
+            .unwrap()
+            .bible
+            .id;
+        let indexed: u32 = library
+            .conn
+            .query_row(
+                "SELECT count(*) FROM verses_fts WHERE verses_fts MATCH 'allah OR kasih'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!(indexed, 2);
+        assert_eq!(hits(&library, second, "allah"), [""; 0]);
     }
 
     #[test]
