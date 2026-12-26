@@ -18,13 +18,16 @@ use sdw_core::format::{
 };
 use sdw_core::settings::{ContentArea, FontSpec};
 use sdw_core::slide::{Slide, SlideBox};
-use sdw_core::theme::{BODY_SIZE, CANVAS_WIDTH, FOOTER_SIZE, Rgb, SlideTheme, TextAlign};
+use sdw_core::theme::{
+    BODY_SIZE, CANVAS_WIDTH, FOOTER_SIZE, ParallelLayout, Rgb, SlideTheme, TextAlign,
+};
 use sdw_media::VideoFrame;
 
 use super::{fonts, video_shader};
 use crate::logo;
 
 const MIN_UNWRAPPED_RATIO: f32 = 0.6;
+const COLUMN_GAP: f32 = 64.0;
 
 pub fn color(rgb: Rgb) -> Color {
     Color::from_rgb(rgb.r, rgb.g, rgb.b)
@@ -355,14 +358,13 @@ fn canvas_sampled<'a, Message: 'a>(
                     && (slide.media.is_none() || !slide.body.is_empty())
             })
             .map(|slide| {
-                let column = runs(slide, theme).fold(
+                let column = blocks(slide, theme).fold(
                     Column::new().spacing(theme.footer_size * scale).width(Fill),
-                    |lines, run| {
-                        lines.push(run.widget(
+                    |lines, block| {
+                        lines.push(block.widget(
                             scale,
                             appearance.body_opacity,
                             theme.text_shadow.then(TextShadow::default),
-                            None,
                         ))
                     },
                 );
@@ -1127,23 +1129,76 @@ fn styled_footer_run<'a>(
     }
 }
 
-fn body_runs<'a>(slide: &'a Slide, theme: &SlideTheme) -> impl Iterator<Item = Run<'a>> {
+#[derive(Clone, Copy)]
+enum Block<'a> {
+    Full(Run<'a>),
+    Columns([Run<'a>; 2]),
+}
+
+impl<'a> Block<'a> {
+    fn widget<Message: 'a>(
+        self,
+        scale: f32,
+        opacity: f32,
+        shadow: Option<TextShadow>,
+    ) -> Element<'a, Message> {
+        match self {
+            Self::Full(run) => run.widget(scale, opacity, shadow, None),
+            Self::Columns(runs) => iced::widget::Row::with_children(runs.map(|run| {
+                container(run.widget(scale, opacity, shadow, None))
+                    .width(Length::FillPortion(1))
+                    .into()
+            }))
+            .spacing(COLUMN_GAP * scale)
+            .width(Fill)
+            .into(),
+        }
+    }
+
+    fn height(self, width: f32) -> Option<f32> {
+        let measure = |run: Run<'_>, width: f32| {
+            let bounds = run.bounds(width);
+            (bounds.width <= width).then_some(bounds.height)
+        };
+
+        match self {
+            Self::Full(run) => measure(run, width),
+            Self::Columns([left, right]) => {
+                let column = ((width - COLUMN_GAP) / 2.0).max(1.0);
+                Some(measure(left, column)?.max(measure(right, column)?))
+            }
+        }
+    }
+}
+
+fn body_blocks<'a>(slide: &'a Slide, theme: &SlideTheme) -> impl Iterator<Item = Block<'a>> {
     let top = slide
         .header
         .as_deref()
         .or_else(|| slide.label.as_deref().filter(|_| theme.show_label));
+    let run = |content: &'a str| Run {
+        content,
+        font: fonts::resolve(&theme.body_font),
+        size: theme.body_size,
+        line_height: typography::LineHeight::Relative(theme.line_height),
+        align: alignment(theme.align),
+        color: theme.body,
+        alpha: 1.0,
+        underline: false,
+    };
+    let body = run(slide.body.as_ref());
+    let (body, below) = match &slide.parallel {
+        Some(parallel) => match parallel.layout {
+            ParallelLayout::Stacked => (Block::Full(body), Some(Block::Full(run(&parallel.text)))),
+            ParallelLayout::SideBySide => (Block::Columns([body, run(&parallel.text)]), None),
+        },
+        None => (Block::Full(body), None),
+    };
+
     [
-        top.map(|content| auxiliary_run(content, theme, 1.0)),
-        Some(Run {
-            content: slide.body.as_ref(),
-            font: fonts::resolve(&theme.body_font),
-            size: theme.body_size,
-            line_height: typography::LineHeight::Relative(theme.line_height),
-            align: alignment(theme.align),
-            color: theme.body,
-            alpha: 1.0,
-            underline: false,
-        }),
+        top.map(|content| Block::Full(auxiliary_run(content, theme, 1.0))),
+        Some(body),
+        below,
     ]
     .into_iter()
     .flatten()
@@ -1169,8 +1224,8 @@ fn auxiliary_run<'a>(content: &'a str, theme: &SlideTheme, alpha: f32) -> Run<'a
     }
 }
 
-fn runs<'a>(slide: &'a Slide, theme: &SlideTheme) -> impl Iterator<Item = Run<'a>> {
-    body_runs(slide, theme).chain(footer_run(slide, theme))
+fn blocks<'a>(slide: &'a Slide, theme: &SlideTheme) -> impl Iterator<Item = Block<'a>> {
+    body_blocks(slide, theme).chain(footer_run(slide, theme).map(Block::Full))
 }
 
 fn runs_overflow<'a>(
@@ -1179,16 +1234,24 @@ fn runs_overflow<'a>(
     height: f32,
     spacing: f32,
 ) -> bool {
+    blocks_overflow(runs.map(Block::Full), width, height, spacing)
+}
+
+fn blocks_overflow<'a>(
+    blocks: impl Iterator<Item = Block<'a>>,
+    width: f32,
+    height: f32,
+    spacing: f32,
+) -> bool {
     let mut used = 0.0;
-    for (index, run) in runs.enumerate() {
-        let bounds = run.bounds(width);
-        if bounds.width > width {
+    for (index, block) in blocks.enumerate() {
+        let Some(block_height) = block.height(width) else {
             return true;
-        }
+        };
         if index > 0 {
             used += spacing;
         }
-        used += bounds.height;
+        used += block_height;
     }
     used > height
 }
@@ -1246,8 +1309,8 @@ pub fn overflows(slide: &Slide, theme: &SlideTheme) -> bool {
     let Some(area) = theme.layout.content_area(theme.margin) else {
         return true;
     };
-    runs_overflow(
-        runs(slide, theme),
+    blocks_overflow(
+        blocks(slide, theme),
         area.width,
         area.height,
         theme.footer_size,
@@ -1413,8 +1476,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Offset<'_, Message> {
 #[cfg(test)]
 mod tests {
     use sdw_core::settings::CanvasFormat;
-    use sdw_core::slide::{Slide, SlideBox};
-    use sdw_core::theme::SlideTheme;
+    use sdw_core::slide::{ParallelBody, Slide, SlideBox};
+    use sdw_core::theme::{ParallelLayout, SlideTheme};
 
     use super::{color_with_opacity, overflows, resolved_box_text_style};
 
@@ -1431,6 +1494,49 @@ mod tests {
         theme.line_height = 0.8;
         theme.layout.format = CanvasFormat::Standard;
         assert!(!overflows(&slide, &theme));
+    }
+
+    #[test]
+    fn a_second_translation_takes_height_or_width_by_layout() {
+        let with_parallel = |body: &str, layout| Slide {
+            body: body.into(),
+            parallel: Some(ParallelBody {
+                text: body.into(),
+                layout,
+            }),
+            ..Slide::default()
+        };
+        let mut theme = SlideTheme::scripture();
+        let area = theme.layout.content_area(theme.margin).unwrap();
+        theme.line_height = 1.0;
+        theme.body_size = area.height * 0.6;
+
+        assert!(!overflows(
+            &Slide {
+                body: "I".into(),
+                ..Slide::default()
+            },
+            &theme
+        ));
+        assert!(overflows(
+            &with_parallel("I", ParallelLayout::Stacked),
+            &theme
+        ));
+        assert!(!overflows(
+            &with_parallel("I", ParallelLayout::SideBySide),
+            &theme
+        ));
+
+        theme.body_size = 100.0;
+        let word = "M".repeat((area.width / 100.0) as usize);
+        assert!(!overflows(
+            &with_parallel(&word, ParallelLayout::Stacked),
+            &theme
+        ));
+        assert!(overflows(
+            &with_parallel(&word, ParallelLayout::SideBySide),
+            &theme
+        ));
     }
 
     #[test]
