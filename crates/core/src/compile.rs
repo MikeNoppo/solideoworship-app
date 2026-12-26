@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::bible::{Passage, Verse};
+use crate::bible::{Passage, Reference, Verse};
 use crate::format::{SlideFormat, apply_bullets};
 use crate::slide::{ContentKind, ParallelBody, Slide, SlideDeck, SlideSection};
 use crate::song::{Song, SongSlide, base_section};
@@ -327,7 +327,6 @@ fn verse_slide(
     range: Range<usize>,
     style: Option<&ScriptureStyle>,
 ) -> Slide {
-    let book = passage.reference().book().name();
     let group = &passage.verses()[range.clone()];
     let body = verse_text(group.iter(), style);
     let parallel = verse_text(
@@ -338,11 +337,9 @@ fn verse_slide(
     let (chapter, first) = group.first().map(Verse::position).unwrap_or_default();
     let last = group.last().map(|verse| verse.number).unwrap_or_default();
 
-    let reference = if first == last {
-        format!("{book} {chapter}:{first}")
-    } else {
-        format!("{book} {chapter}:{first}-{last}")
-    };
+    let reference = Reference::new(passage.reference().book(), chapter, Some((first, last)))
+        .map(|reference| reference.to_string())
+        .unwrap_or_default();
 
     let format = style.map_or(ReferenceFormat::Parentheses, |style| style.reference_format);
     let formatted = match (

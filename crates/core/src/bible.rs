@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU8;
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -327,7 +328,7 @@ impl Reference {
 
         if book.has_single_chapter() && !cursor.at(CHAPTER_SEPARATORS) {
             let end = if cursor.eat(DASHES) {
-                cursor.number()?.ok_or_else(|| cursor.trailing())?
+                cursor.required(ReferenceError::MissingVerse)?
             } else {
                 chapter
             };
@@ -343,27 +344,24 @@ impl Reference {
         let mut end_chapter = chapter;
 
         let verses = if cursor.eat(DASHES) {
-            end_chapter = cursor.number()?.ok_or_else(|| match cursor.trailing() {
-                ReferenceError::MissingVerse => ReferenceError::MissingChapter,
-                error => error,
-            })?;
+            end_chapter = cursor.required(ReferenceError::MissingChapter)?;
 
             if cursor.eat(CHAPTER_SEPARATORS) {
-                Some((1, cursor.number()?.ok_or_else(|| cursor.trailing())?))
+                Some((1, cursor.required(ReferenceError::MissingVerse)?))
             } else {
                 None
             }
         } else if cursor.eat(CHAPTER_SEPARATORS) {
-            let start = cursor.number()?.ok_or_else(|| cursor.trailing())?;
+            let start = cursor.required(ReferenceError::MissingVerse)?;
             let mut end = if cursor.eat(DASHES) {
-                cursor.number()?.ok_or_else(|| cursor.trailing())?
+                cursor.required(ReferenceError::MissingVerse)?
             } else {
                 start
             };
 
             if cursor.eat(CHAPTER_SEPARATORS) {
                 end_chapter = end;
-                end = cursor.number()?.ok_or_else(|| cursor.trailing())?;
+                end = cursor.required(ReferenceError::MissingVerse)?;
             }
 
             Some((start, end))
@@ -390,6 +388,14 @@ impl Reference {
         self.end_chapter
     }
 
+    pub fn chapters(&self) -> RangeInclusive<u16> {
+        self.chapter..=self.end_chapter
+    }
+
+    pub fn spans_chapters(&self) -> bool {
+        self.chapter != self.end_chapter
+    }
+
     pub fn verses(&self) -> Option<(u16, u16)> {
         self.verses
     }
@@ -412,8 +418,8 @@ impl fmt::Display for Reference {
         write!(f, "{} {}", self.book.name(), self.chapter)?;
 
         match self.verses {
-            None if self.chapter != self.end_chapter => write!(f, "-{}", self.end_chapter),
-            Some((start, end)) if self.chapter != self.end_chapter => {
+            None if self.spans_chapters() => write!(f, "-{}", self.end_chapter),
+            Some((start, end)) if self.spans_chapters() => {
                 write!(f, ":{start}-{}:{end}", self.end_chapter)
             }
             Some((start, end)) if start == end => write!(f, ":{start}"),
@@ -469,6 +475,14 @@ impl Cursor<'_> {
         Ok(Some(number))
     }
 
+    fn required(&mut self, missing: ReferenceError) -> Result<u16, ReferenceError> {
+        match self.number()? {
+            Some(number) => Ok(number),
+            None if self.0.trim().is_empty() => Err(missing),
+            None => Err(self.trailing()),
+        }
+    }
+
     fn at(&self, separators: &[char]) -> bool {
         self.0.trim_start().starts_with(separators)
     }
@@ -484,10 +498,7 @@ impl Cursor<'_> {
     }
 
     fn trailing(&self) -> ReferenceError {
-        match self.0.trim() {
-            "" => ReferenceError::MissingVerse,
-            rest => ReferenceError::Trailing(rest.into()),
-        }
+        ReferenceError::Trailing(self.0.trim().into())
     }
 }
 
@@ -563,7 +574,7 @@ impl Passage {
     }
 
     pub fn with_parallel(mut self, translation: &str, mut verses: Vec<Verse>) -> Self {
-        let chapters = self.reference.chapter..=self.reference.end_chapter;
+        let chapters = self.reference.chapters();
         verses.retain(|verse| verse.number > 0 && chapters.contains(&verse.chapter));
 
         self.parallel = (!verses.is_empty() && is_ascending(&verses)).then(|| Parallel {
