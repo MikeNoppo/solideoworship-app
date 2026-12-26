@@ -108,11 +108,6 @@ CREATE VIRTUAL TABLE verses_fts USING fts5 (
 INSERT INTO verses_fts (rowid, text)
 SELECT (bible_id << 40) | (book << 32) | (chapter << 16) | verse, text FROM verses;
 
-CREATE TRIGGER verses_ai AFTER INSERT ON verses BEGIN
-    INSERT INTO verses_fts (rowid, text)
-    VALUES ((new.bible_id << 40) | (new.book << 32) | (new.chapter << 16) | new.verse, new.text);
-END;
-
 CREATE TRIGGER bibles_ad AFTER DELETE ON bibles BEGIN
     DELETE FROM verses_fts
     WHERE rowid BETWEEN old.id << 40 AND ((old.id + 1) << 40) - 1;

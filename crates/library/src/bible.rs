@@ -131,6 +131,13 @@ impl Library {
             return Err(Error::EmptyBible);
         }
 
+        transaction.execute(
+            "INSERT INTO verses_fts (rowid, text)
+             SELECT (bible_id << 40) | (book << 32) | (chapter << 16) | verse, text
+             FROM verses WHERE bible_id = ?1",
+            [id],
+        )?;
+
         transaction.commit()?;
 
         Ok(ImportReport {
@@ -209,15 +216,18 @@ impl Library {
 
         let mut statement = self.conn.prepare_cached(
             "SELECT verses.book, verses.chapter, verses.verse, verses.text
-             FROM verses_fts JOIN verses
+             FROM (SELECT rowid AS id, bm25(verses_fts) AS score
+                   FROM verses_fts
+                   WHERE verses_fts MATCH ?1
+                     AND rowid BETWEEN ?2 << 40 AND ((?2 + 1) << 40) - 1
+                   ORDER BY score, rowid
+                   LIMIT ?3) AS hits
+             JOIN verses
                ON verses.bible_id = ?2
-              AND verses.book = (verses_fts.rowid >> 32) & 255
-              AND verses.chapter = (verses_fts.rowid >> 16) & 65535
-              AND verses.verse = verses_fts.rowid & 65535
-             WHERE verses_fts MATCH ?1
-               AND verses_fts.rowid BETWEEN ?2 << 40 AND ((?2 + 1) << 40) - 1
-             ORDER BY bm25(verses_fts), verses_fts.rowid
-             LIMIT ?3",
+              AND verses.book = (hits.id >> 32) & 255
+              AND verses.chapter = (hits.id >> 16) & 65535
+              AND verses.verse = hits.id & 65535
+             ORDER BY hits.score, hits.id",
         )?;
         let mut rows = statement.query((expression, bible.0, limit))?;
         let mut hits = Vec::new();
