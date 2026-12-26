@@ -3,16 +3,22 @@ use std::sync::Arc;
 use std::{fmt, fs, io};
 
 use sdw_core::bible::{Book, Passage, Reference, Verse};
-use sdw_core::{MediaExt, MediaHash, MediaKind, MediaRef, ScheduleItem, ScheduledItem, Song};
+use sdw_core::{
+    MediaExt, MediaHash, MediaKind, MediaRef, PresentationDoc, PresentationSource, ScheduleItem,
+    ScheduledItem, Song,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::presentations::{
+    PresentationSlideDto, decode_presentation_slides, encode_presentation_slides,
+};
 use crate::settings::BackgroundMediaDto;
 use crate::songs::{
     SlideFormatDto, SongSlideDto, decode_format, decode_slides, encode_format, encode_slides,
 };
 
 const FORMAT: &str = "solideoworship-schedule";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 #[derive(Debug)]
 pub enum ScheduleFileError {
@@ -57,8 +63,13 @@ impl From<io::Error> for ScheduleFileError {
 }
 
 pub fn save(path: &Path, items: &[ScheduledItem]) -> Result<(), ScheduleFileError> {
-    let version = if items.iter().any(|entry| entry.background().is_some()) {
+    let version = if items
+        .iter()
+        .any(|entry| matches!(entry.item(), ScheduleItem::Presentation(_)))
+    {
         VERSION
+    } else if items.iter().any(|entry| entry.background().is_some()) {
+        3
     } else if items
         .iter()
         .any(|entry| matches!(entry.item(), ScheduleItem::Media(_)))
@@ -202,6 +213,13 @@ enum ItemDto {
         height: Option<u32>,
         duration_ms: Option<u64>,
     },
+    Presentation {
+        title: String,
+        source: String,
+        slides: Vec<PresentationSlideDto>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Box<SlideFormatDto>>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -246,6 +264,12 @@ impl From<&ScheduleItem> for ItemDto {
                 width: media.width,
                 height: media.height,
                 duration_ms: media.duration_ms,
+            },
+            ScheduleItem::Presentation(doc) => Self::Presentation {
+                title: doc.title().to_owned(),
+                source: doc.source().as_str().to_owned(),
+                slides: encode_presentation_slides(doc.slides()),
+                format: doc.format().and_then(encode_format).map(Box::new),
             },
         }
     }
@@ -316,6 +340,23 @@ impl ItemDto {
                     width,
                     height,
                     duration_ms,
+                }))
+            }
+            Self::Presentation {
+                title,
+                source,
+                slides,
+                format,
+            } => {
+                let trimmed = title.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let source = PresentationSource::parse(&source)?;
+                let doc = PresentationDoc::new(trimmed, source, decode_presentation_slides(slides));
+                Some(ScheduleItem::Presentation(match format {
+                    Some(format) => doc.with_format(decode_format(*format)),
+                    None => doc,
                 }))
             }
         }
@@ -452,10 +493,43 @@ mod tests {
         assert!(matches!(
             open_text(
                 "schedule-newer",
-                r#"{"format":"solideoworship-schedule","version":4,"items":[]}"#
+                r#"{"format":"solideoworship-schedule","version":5,"items":[]}"#
             ),
-            Err(ScheduleFileError::NewerVersion(4))
+            Err(ScheduleFileError::NewerVersion(5))
         ));
+    }
+
+    #[test]
+    fn presentation_schedule_uses_version_4_and_round_trips() {
+        use sdw_core::{
+            BoxFormat, PresentationDoc, PresentationSlide, PresentationSource, SlideBox,
+            SlideElement, TextFormat,
+        };
+
+        let dir = TempDir::new("schedule-presentation");
+        let path = dir.path().join("presentation.sdw");
+        let doc = PresentationDoc::new(
+            "Warta Minggu",
+            PresentationSource::Custom,
+            vec![PresentationSlide {
+                label: Some("Slide 1".into()),
+                elements: vec![SlideElement::Text {
+                    id: 1,
+                    bounds: SlideBox::new(0.1, 0.2, 0.8, 0.3),
+                    text: "Pengumuman".into(),
+                    style: TextFormat::default(),
+                    box_style: BoxFormat::default(),
+                }],
+                ..PresentationSlide::default()
+            }],
+        );
+        let items = scheduled(vec![ScheduleItem::Presentation(doc)]);
+
+        save(&path, &items).unwrap();
+        let json = fs::read_to_string(&path).unwrap();
+        assert!(json.contains("\"version\": 4"));
+        assert!(json.contains("\"type\": \"presentation\""));
+        assert_eq!(open(&path).unwrap(), items);
     }
 
     #[test]

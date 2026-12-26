@@ -167,6 +167,9 @@ impl Editor {
                             body: Box::default(),
                             body_box: None,
                             footer_box: None,
+                            elements: Vec::new(),
+                            background_color: None,
+                            full_media: None,
                         }],
                         false,
                     )
@@ -180,6 +183,9 @@ impl Editor {
                                 body: slide.body,
                                 body_box: slide.body_box,
                                 footer_box: slide.footer_box,
+                                elements: Vec::new(),
+                                background_color: None,
+                                full_media: None,
                             })
                             .collect(),
                         false,
@@ -292,6 +298,9 @@ impl Editor {
                         body: Box::default(),
                         body_box: None,
                         footer_box: None,
+                        elements: Vec::new(),
+                        background_color: None,
+                        full_media: None,
                     },
                 );
                 self.selected = insert_at;
@@ -372,6 +381,7 @@ impl Editor {
                         Action::Focus(CANVAS_INLINE_INPUT)
                     }
                     Target::Footer => Action::Focus(COPYRIGHT_INLINE_INPUT),
+                    Target::Element(_) => Action::None,
                 };
             }
             Message::FinishInlineEdit => {
@@ -398,6 +408,7 @@ impl Editor {
                 let locked = match target {
                     Target::Body => self.format.body.locked,
                     Target::Footer => self.format.footer.locked,
+                    Target::Element(_) => false,
                 };
                 if locked {
                     return Action::None;
@@ -409,6 +420,11 @@ impl Editor {
                     match target {
                         Target::Body => slide.body_box = Some(rect.clamped()),
                         Target::Footer => slide.footer_box = Some(rect.clamped()),
+                        Target::Element(id) => {
+                            if let Some(el) = slide.elements.iter_mut().find(|el| el.id() == id) {
+                                el.set_bounds(rect);
+                            }
+                        }
                     }
                     self.notice = None;
                     self.customized = true;
@@ -548,6 +564,9 @@ impl Editor {
                             body: item.body,
                             body_box: prev.and_then(|slide| slide.body_box),
                             footer_box: prev.and_then(|slide| slide.footer_box),
+                            elements: prev.map(|slide| slide.elements.clone()).unwrap_or_default(),
+                            background_color: prev.and_then(|slide| slide.background_color),
+                            full_media: prev.and_then(|slide| slide.full_media.clone()),
                         });
                     }
                     if next.is_empty() {
@@ -556,6 +575,9 @@ impl Editor {
                             body: Box::default(),
                             body_box: None,
                             footer_box: None,
+                            elements: Vec::new(),
+                            background_color: None,
+                            full_media: None,
                         });
                     }
                     self.slides = next;

@@ -367,6 +367,7 @@ fn item<'a>(
             },
             _ => icon::LAYOUT_GRID,
         },
+        ContentKind::Presentation => icon::FILE_TEXT,
     };
 
     let is_target = matches!(

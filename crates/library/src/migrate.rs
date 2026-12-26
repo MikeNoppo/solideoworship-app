@@ -9,6 +9,7 @@ const MIGRATIONS: &[&str] = &[
     V4_SONG_LAYOUT,
     V5_SONG_FORMAT,
     V6_MEDIA,
+    V7_PRESENTATIONS,
 ];
 
 const V1_SONGS: &str = "
@@ -94,6 +95,42 @@ CREATE TABLE media (
 );
 
 CREATE INDEX media_kind_title ON media (kind, title COLLATE NOCASE);
+";
+
+const V7_PRESENTATIONS: &str = "
+CREATE TABLE presentations (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('custom', 'pdf', 'pptx')),
+    slide_count INTEGER NOT NULL CHECK (slide_count >= 0),
+    slides_json TEXT NOT NULL,
+    format TEXT,
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE INDEX presentations_title ON presentations (title COLLATE NOCASE);
+
+CREATE VIRTUAL TABLE presentations_fts USING fts5 (
+    title,
+    content = 'presentations',
+    content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER presentations_ai AFTER INSERT ON presentations BEGIN
+    INSERT INTO presentations_fts (rowid, title) VALUES (new.id, new.title);
+END;
+
+CREATE TRIGGER presentations_ad AFTER DELETE ON presentations BEGIN
+    INSERT INTO presentations_fts (presentations_fts, rowid, title)
+    VALUES ('delete', old.id, old.title);
+END;
+
+CREATE TRIGGER presentations_au AFTER UPDATE OF title ON presentations BEGIN
+    INSERT INTO presentations_fts (presentations_fts, rowid, title)
+    VALUES ('delete', old.id, old.title);
+    INSERT INTO presentations_fts (rowid, title) VALUES (new.id, new.title);
+END;
 ";
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), Error> {
