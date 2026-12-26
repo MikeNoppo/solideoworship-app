@@ -573,7 +573,10 @@ impl BibleTab {
                 "{} · {}",
                 fill(
                     status.added,
-                    &[("title", &self.parsed), ("bible", &abbreviation)]
+                    &[
+                        ("title", &self.parsed),
+                        ("bible", &found.passage.translations()),
+                    ]
                 ),
                 if found.one_verse_per_slide {
                     count(found.slides, t().slides.count_one, t().slides.count_other).into_string()
@@ -1754,6 +1757,26 @@ mod tests {
 
         assert_eq!(tab.update(Message::ParallelToggled(first)), Action::None);
         assert_eq!(tab.parallel, None);
+    }
+
+    #[test]
+    fn status_names_both_translations_after_adding() {
+        let mut tab = tab_with(&["NIV", "TB"]);
+        let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
+        let paired = passage(&reference).with_parallel(
+            "NIV",
+            vec![Verse {
+                chapter: 3,
+                number: 16,
+                text: "two".into(),
+            }],
+        );
+        let style = sdw_core::Styles::default().scripture;
+        let _ = find(&mut tab, bible, &reference, Ok(Some(paired)), &style);
+
+        let _ = tab.update(Message::Submitted);
+
+        assert!(tab.status().unwrap().contains("(TB / NIV)"));
     }
 
     #[test]
