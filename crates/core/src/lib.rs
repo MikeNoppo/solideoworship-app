@@ -1,6 +1,7 @@
 pub mod alert;
 pub mod bible;
 pub mod compile;
+pub mod foldback;
 pub mod format;
 pub mod labels;
 pub mod live;
