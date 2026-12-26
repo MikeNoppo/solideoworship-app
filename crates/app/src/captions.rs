@@ -61,7 +61,7 @@ impl Captions {
                 ContentKind::Scripture => {
                     format!("{} · {}", entry.meta(), t().slides.bible_theme).into_boxed_str()
                 }
-                ContentKind::Media => entry.meta().into(),
+                ContentKind::Media | ContentKind::Presentation => entry.meta().into(),
             })
             .unwrap_or_default();
 

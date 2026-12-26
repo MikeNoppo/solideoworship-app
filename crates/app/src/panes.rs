@@ -2,6 +2,7 @@ pub mod control;
 pub mod library;
 pub mod live;
 pub mod media;
+pub mod presentations;
 pub mod preview;
 pub mod schedule;
 pub mod splash;

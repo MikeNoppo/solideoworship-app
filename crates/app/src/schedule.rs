@@ -105,6 +105,7 @@ fn compile(source: &ScheduledItem, styles: &Styles) -> (Arc<SlideDeck>, Box<str>
                 deck.kind.label().to_owned()
             }
         }
+        ScheduleItem::Presentation(_) => format!("{} · {slides}", deck.kind.label()),
     };
 
     (Arc::new(deck), meta.into_boxed_str())

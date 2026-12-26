@@ -249,6 +249,17 @@ impl App {
             &mut tasks,
         );
         self.preview_media_missing = preview_missing;
+        if let Some(preview) = self.schedule.preview() {
+            for slide in preview.slides() {
+                self.media.request_element_images(
+                    slide,
+                    sdw_media::ImageTier::Thumb,
+                    &media_dir,
+                    &thumb_dir,
+                    &mut tasks,
+                );
+            }
+        }
 
         let live_visible = self.output.is_some()
             && matches!(self.output_state, OutputState::Show | OutputState::Clear);
@@ -276,6 +287,15 @@ impl App {
         self.live_media_missing = live_missing;
         if live_missing && !was_live_missing {
             self.flash(t().slides.media_missing.to_owned());
+        }
+        if let Some(live) = self.live.as_ref() {
+            self.media.request_element_images(
+                live.current(),
+                sdw_media::ImageTier::Stage,
+                &media_dir,
+                &thumb_dir,
+                &mut tasks,
+            );
         }
 
         Task::batch(tasks)
@@ -330,7 +350,7 @@ impl App {
         match kind {
             ContentKind::Song => settings.styles.song.theme.background_media = background,
             ContentKind::Scripture => settings.styles.scripture.theme.background_media = background,
-            ContentKind::Media => return Task::none(),
+            ContentKind::Media | ContentKind::Presentation => return Task::none(),
         }
         self.save_settings(self.modal_ticket, Box::new(settings), false)
     }

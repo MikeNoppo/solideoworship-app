@@ -810,6 +810,7 @@ impl StylesDto {
                     .unwrap_or(defaults.scripture.one_verse_per_slide),
             },
             media: defaults.media,
+            presentation: defaults.presentation,
         }
     }
 }
@@ -886,7 +887,7 @@ impl From<&MediaRef> for MediaRefDto {
 }
 
 impl MediaRefDto {
-    fn into_media_ref(self) -> Option<MediaRef> {
+    pub(crate) fn into_media_ref(self) -> Option<MediaRef> {
         let trimmed = self.title.trim();
         if trimmed.is_empty() {
             return None;

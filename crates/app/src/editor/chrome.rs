@@ -67,6 +67,7 @@ impl Editor {
         let has_resettable_box = current_slide.is_some_and(|s| match self.selected_box {
             Some(Target::Body) => s.body_box.is_some() && !self.format.body.locked,
             Some(Target::Footer) => s.footer_box.is_some() && !self.format.footer.locked,
+            Some(Target::Element(_)) => false,
             None => {
                 (s.body_box.is_some() && !self.format.body.locked)
                     || (s.footer_box.is_some() && !self.format.footer.locked)

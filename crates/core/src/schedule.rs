@@ -1,6 +1,7 @@
 use crate::bible::Passage;
 use crate::compile;
 use crate::media::{BackgroundMedia, MediaRef};
+use crate::presentation::PresentationDoc;
 use crate::slide::{ContentKind, Slide, SlideDeck};
 use crate::song::Song;
 use crate::theme::Styles;
@@ -10,6 +11,7 @@ pub enum ScheduleItem {
     Song(Song),
     Passage(Passage),
     Media(MediaRef),
+    Presentation(PresentationDoc),
 }
 
 impl ScheduleItem {
@@ -18,6 +20,7 @@ impl ScheduleItem {
             Self::Song(_) => ContentKind::Song,
             Self::Passage(_) => ContentKind::Scripture,
             Self::Media(_) => ContentKind::Media,
+            Self::Presentation(_) => ContentKind::Presentation,
         }
     }
 
@@ -37,6 +40,7 @@ impl ScheduleItem {
                 sections: Vec::new(),
                 background: None,
             },
+            Self::Presentation(doc) => compile::presentation(doc),
         }
     }
 

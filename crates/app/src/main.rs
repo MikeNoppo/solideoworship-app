@@ -5,6 +5,7 @@ mod app_alerts;
 mod app_live;
 mod app_media;
 mod app_modals;
+mod app_presentations;
 mod app_schedule;
 mod app_update;
 mod bible_manager;
@@ -327,6 +328,11 @@ struct App {
     media_click: Option<(MediaId, Instant)>,
     preview_media_missing: bool,
     live_media_missing: bool,
+
+    presentation_results: Vec<sdw_library::PresentationSummary>,
+    presentation_filter: Option<sdw_core::PresentationSource>,
+    presentation_search: String,
+    presentation_click: Option<(sdw_library::PresentationId, Instant)>,
 }
 
 impl App {
@@ -771,6 +777,7 @@ impl App {
                     LibraryTab::Songs => self.search_songs(),
                     LibraryTab::Media => self.request_media_thumbnails(),
                     LibraryTab::Scripture => Task::none(),
+                    LibraryTab::Presentations => self.load_presentations(),
                 }
             }
             Message::SearchChanged(query) => {
@@ -1164,6 +1171,45 @@ impl App {
                 self.toggle_media_loop(slot);
                 Task::none()
             }
+            Message::PresentationsLoaded(result) => {
+                match result {
+                    Ok(items) => self.presentation_results = items,
+                    Err(error) => self.library_error = Some(error),
+                }
+                Task::none()
+            }
+            Message::PresentationFilterSelected(source) => {
+                self.presentation_filter = source;
+                self.load_presentations()
+            }
+            Message::PresentationSearchChanged(query) => {
+                self.presentation_search = query;
+                self.load_presentations()
+            }
+            Message::PresentationNewRequested => self.handle_presentation_new_requested(),
+            Message::PresentationCreated(result) => self.handle_presentation_created(result),
+            Message::PresentationImportRequested => match self.control {
+                Some(control) => {
+                    files::pick_presentation(control).map(Message::PresentationImportPicked)
+                }
+                None => Task::none(),
+            },
+            Message::PresentationImportPicked(path) => self.handle_presentation_import_picked(path),
+            Message::PresentationImported(result) => self.handle_presentation_imported(result),
+            Message::PresentationPreviewed(id) => self.handle_presentation_previewed(id),
+            Message::PresentationPicked(id) => self.handle_presentation_picked(id),
+            Message::PresentationDocLoadedForPreview(ticket, result) => {
+                self.handle_presentation_doc_preview(ticket, result);
+                Task::none()
+            }
+            Message::PresentationDocLoadedForSchedule(result) => {
+                self.handle_presentation_doc_schedule(result);
+                Task::none()
+            }
+            Message::PresentationDeleteRequested(id) => {
+                self.handle_presentation_delete_requested(id)
+            }
+            Message::PresentationDeleted(result) => self.handle_presentation_deleted(result),
         }
     }
 

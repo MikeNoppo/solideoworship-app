@@ -38,6 +38,15 @@ pub fn pick_media(parent: window::Id) -> Task<Option<PathBuf>> {
     )
 }
 
+pub fn pick_presentation(parent: window::Id) -> Task<Option<PathBuf>> {
+    pick(
+        parent,
+        t().files.pick_presentation,
+        t().files.presentation_filter,
+        &["pptx", "ppt"],
+    )
+}
+
 fn pick(
     parent: window::Id,
     title: &'static str,

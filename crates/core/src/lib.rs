@@ -5,6 +5,7 @@ pub mod format;
 pub mod labels;
 pub mod live;
 pub mod media;
+pub mod presentation;
 pub mod schedule;
 pub mod settings;
 pub mod slide;
@@ -22,6 +23,9 @@ pub use format::{
 };
 pub use live::{OutputState, Presentation};
 pub use media::{BackgroundMedia, MediaExt, MediaFit, MediaHash, MediaKind, MediaRef};
+pub use presentation::{
+    PresentationDoc, PresentationSlide, PresentationSource, ShapeKind, SlideElement, ZOrderAction,
+};
 pub use schedule::{ScheduleItem, ScheduledItem};
 pub use settings::Settings;
 pub use slide::{ContentKind, Slide, SlideBox, SlideDeck, SlideSection};

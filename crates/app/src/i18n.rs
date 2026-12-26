@@ -121,6 +121,7 @@ impl Label for ContentKind {
             Self::Song => t().schedule.song,
             Self::Scripture => t().common.bible,
             Self::Media => t().schedule.media,
+            Self::Presentation => t().schedule.presentation,
         }
     }
 }
@@ -131,6 +132,17 @@ impl Label for LibraryTab {
             Self::Songs => t().library.songs,
             Self::Scripture => t().common.bible,
             Self::Media => t().library.media,
+            Self::Presentations => t().library.presentations,
+        }
+    }
+}
+
+impl Label for sdw_core::PresentationSource {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Custom => t().library.presentation_source_custom,
+            Self::Pdf => t().library.presentation_source_pdf,
+            Self::Pptx => t().library.presentation_source_pptx,
         }
     }
 }
