@@ -11,6 +11,7 @@ pub enum Error {
     EmptyBible,
     Xml { position: u64, message: Box<str> },
     Encoding,
+    PassageTooLong { limit: usize },
     Storage(StorageError),
     Io(io::Error),
 }
@@ -41,6 +42,9 @@ impl fmt::Display for Error {
             Self::Encoding => f.write_str(
                 "The Bible file must be UTF-8 encoded. Save the file again as UTF-8 and retry.",
             ),
+            Self::PassageTooLong { limit } => {
+                write!(f, "The passage has more than {limit} verses.")
+            }
             Self::Storage(error) => write!(f, "Could not access the library database: {error}"),
             Self::Io(error) => write!(f, "Could not access the file: {error}"),
         }

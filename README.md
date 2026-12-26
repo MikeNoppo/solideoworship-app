@@ -29,7 +29,7 @@ SolideoWorship keeps a familiar EasyWorship-style workflow while keeping **runti
 - **Dual-window output:** Operator control window on your laptop and fullscreen projector output from one shared state, with resizable Schedule, Preview, Live, and Library panes.
 - **Stage display:** Optional third fullscreen window for musicians and speakers with the current lyrics, clock, countdown or stopwatch, and messages from the operator.
 - **Song library & visual editor:** Fast full-text search, section-based lyrics (`[Verse 1]`, `[Chorus]`), custom labels/shortcuts, visual slide canvas with box/text formatting, undo/redo, and lyrics reflow.
-- **Bible lookup:** Import UTF-8 Zefania XML translations and search passages (`Yoh 3:16-18`, `Mzm 23`) without splitting verses mid-slide.
+- **Bible lookup:** Import UTF-8 Zefania XML translations and search passages (`Yoh 3:16-18`, `Mzm 23`, `Kej 1:26-2:3`) without splitting verses mid-slide.
 - **Media library & backgrounds:** Import images, video, and audio (deduplicated on disk) to play as schedule items or assign as per-item and theme slide backgrounds.
 - **Portable schedules:** Save `.sdw` schedule files with embedded songs, verses, and media references, plus automatic crash recovery.
 - **Customizable presentation:** Fonts, colors, margins, slide limits, Show/Black/Clear/Logo modes, and Cut/Fade transitions.

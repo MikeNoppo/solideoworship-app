@@ -53,6 +53,7 @@ enum Missing {
 
 struct Found {
     passage: Passage,
+    chapters: Box<[(usize, Box<str>)]>,
     meta: Box<str>,
     long_note: Option<Box<str>>,
     slides: usize,
@@ -223,31 +224,10 @@ impl BibleTab {
                 };
                 self.update(Message::InputChanged(text))
             }
-            Message::RangeExtended(delta) => {
-                let Ok(reference) = &self.reference else {
-                    return Action::None;
-                };
-                let Some((start, end)) = reference.verses() else {
-                    return Action::None;
-                };
-                let book = reference.book();
-                let chapter = reference.chapter();
-                let max_verse = self.max_verse_for(book, chapter).unwrap_or(u16::MAX);
-                let next_end = if delta > 0 {
-                    end.saturating_add(1).min(max_verse)
-                } else {
-                    end.saturating_sub(1).max(start)
-                };
-                if next_end == end {
-                    return Action::None;
-                }
-                let text = if next_end == start {
-                    format!("{} {chapter}:{start}", book.name())
-                } else {
-                    format!("{} {chapter}:{start}-{next_end}", book.name())
-                };
-                self.update(Message::InputChanged(text))
-            }
+            Message::RangeExtended(delta) => match self.extended(delta) {
+                Some(reference) => self.update(Message::InputChanged(reference.to_string())),
+                None => Action::None,
+            },
             Message::Submitted if self.added => Action::None,
             Message::Submitted => match &self.found {
                 Some(found) => {
@@ -303,6 +283,37 @@ impl BibleTab {
             .map_or(&[], |entry| entry.chapters.as_slice())
     }
 
+    fn extended(&self, delta: i8) -> Option<Reference> {
+        let reference = self.reference.as_ref().ok()?;
+        let (start, end) = reference.verses()?;
+        let book = reference.book();
+        let first = (reference.chapter(), start);
+        let last = (reference.end_chapter(), end);
+        let chapters = self.chapters_for(book);
+
+        let next = if delta > 0 {
+            if end < self.max_verse_for(book, last.0).unwrap_or(u16::MAX) {
+                (last.0, end + 1)
+            } else {
+                let &(chapter, _) = chapters.iter().find(|&&(chapter, _)| chapter > last.0)?;
+                (chapter, 1)
+            }
+        } else if last <= first {
+            return None;
+        } else if end > 1 {
+            (last.0, end - 1)
+        } else {
+            let previous = chapters
+                .iter()
+                .rev()
+                .find(|&&(chapter, _)| chapter < last.0)
+                .copied();
+            previous.unwrap_or(first).max(first)
+        };
+
+        Reference::across(book, (first.0, next.0), Some((start, next.1))).ok()
+    }
+
     fn max_verse_for(&self, book: Book, chapter: u16) -> Option<u16> {
         self.chapters_for(book)
             .iter()
@@ -337,6 +348,7 @@ impl BibleTab {
                     slides: 0,
                     max_chars: 0,
                     one_verse_per_slide: false,
+                    chapters: chapter_starts(&passage),
                     passage,
                 });
                 self.set_style(style);
@@ -603,15 +615,9 @@ impl BibleTab {
             .as_ref()
             .ok()
             .and_then(Reference::verses)
-            .map(|(start, end)| {
-                let max_verse = self
-                    .reference
-                    .as_ref()
-                    .ok()
-                    .and_then(|reference| self.max_verse_for(reference.book(), reference.chapter()))
-                    .unwrap_or(u16::MAX);
-                let can_shrink = end > start;
-                let can_extend = end < max_verse;
+            .map(|_| {
+                let can_shrink = self.extended(-1).is_some();
+                let can_extend = self.extended(1).is_some();
 
                 row![
                     ui::hint(
@@ -671,32 +677,43 @@ impl BibleTab {
             left: 14.0,
         });
 
-        let verses =
-            found
-                .passage
-                .verses()
-                .iter()
-                .take(PREVIEW_LIMIT)
-                .fold(Column::new(), |list, verse| {
-                    list.push(ui::hrule(style::BORDER)).push(
-                        container(
-                            row![
-                                label(
-                                    ui::number(verse.number.into()),
-                                    11.0,
-                                    style::MEDIUM,
-                                    style::TEXT_3
-                                )
-                                .width(22),
-                                label(&verse.text, 13.0, style::INTER, style::TEXT_2)
-                                    .line_height(1.45)
-                                    .width(Fill),
-                            ]
-                            .spacing(12),
-                        )
-                        .padding([8, 14]),
+        let verses = found
+            .passage
+            .verses()
+            .iter()
+            .enumerate()
+            .take(PREVIEW_LIMIT)
+            .fold(Column::new(), |list, (index, verse)| {
+                let heading = found
+                    .chapters
+                    .iter()
+                    .find(|(start, _)| *start == index)
+                    .map(|(_, heading)| {
+                        column![
+                            ui::hrule(style::BORDER),
+                            container(ui::eyebrow(heading)).padding([6, 14]),
+                        ]
+                    });
+
+                list.push(heading).push(ui::hrule(style::BORDER)).push(
+                    container(
+                        row![
+                            label(
+                                ui::number(verse.number.into()),
+                                11.0,
+                                style::MEDIUM,
+                                style::TEXT_3
+                            )
+                            .width(22),
+                            label(&verse.text, 13.0, style::INTER, style::TEXT_2)
+                                .line_height(1.45)
+                                .width(Fill),
+                        ]
+                        .spacing(12),
                     )
-                });
+                    .padding([8, 14]),
+                )
+            });
 
         let note = found.long_note.as_deref().map(|note| {
             column![
@@ -772,6 +789,27 @@ impl BibleTab {
             _ => Action::None,
         }
     }
+}
+
+fn chapter_starts(passage: &Passage) -> Box<[(usize, Box<str>)]> {
+    let reference = passage.reference();
+
+    if reference.chapter() == reference.end_chapter() {
+        return Box::default();
+    }
+
+    let verses = passage.verses();
+
+    verses
+        .iter()
+        .enumerate()
+        .take(PREVIEW_LIMIT)
+        .filter(|&(index, verse)| index == 0 || verses[index - 1].chapter != verse.chapter)
+        .map(|(index, verse)| {
+            let heading = format!("{} {}", reference.book().name(), verse.chapter);
+            (index, heading.into_boxed_str())
+        })
+        .collect()
 }
 
 fn invalid(error: &ReferenceError) -> Invalid {
@@ -854,6 +892,7 @@ mod tests {
             reference.clone(),
             "TB",
             vec![Verse {
+                chapter: reference.chapter(),
                 number: 16,
                 text: "one".into(),
             }],
@@ -995,6 +1034,7 @@ mod tests {
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Mzm 119".into())));
         let verses = (1..=176)
             .map(|number| Verse {
+                chapter: 119,
                 number,
                 text: "verse".into(),
             })
@@ -1111,6 +1151,7 @@ mod tests {
             "TB",
             (1..=176)
                 .map(|number| Verse {
+                    chapter: 119,
                     number,
                     text: "verse".into(),
                 })
@@ -1210,13 +1251,48 @@ mod tests {
         let (_, reference) = lookup(tab.update(Message::RangeExtended(1)));
         assert_eq!(reference.to_string(), "Yohanes 3:16-18");
 
-        assert_eq!(tab.update(Message::RangeExtended(1)), Action::None);
+        let (_, reference) = lookup(tab.update(Message::RangeExtended(1)));
+        assert_eq!(reference.to_string(), "Yohanes 3:16-4:1");
+
+        let (_, reference) = lookup(tab.update(Message::RangeExtended(-1)));
+        assert_eq!(reference.to_string(), "Yohanes 3:16-18");
 
         let (_, reference) = lookup(tab.update(Message::RangeExtended(-1)));
         assert_eq!(reference.to_string(), "Yohanes 3:16-17");
 
         let (_, reference) = lookup(tab.update(Message::VerseSelected(None)));
         assert_eq!(reference.to_string(), "Yohanes 3");
+
+        let _ = tab.update(Message::InputChanged("Yoh 3:18".into()));
+        assert_eq!(tab.update(Message::RangeExtended(-1)), Action::None);
+        let _ = tab.update(Message::InputChanged("Yoh 4:10".into()));
+        assert_eq!(tab.update(Message::RangeExtended(1)), Action::None);
+    }
+
+    #[test]
+    fn cross_chapter_preview_marks_where_each_chapter_starts() {
+        let mut tab = tab_with(&["TB"]);
+        let (bible, reference) = lookup(tab.update(Message::InputChanged("Kej 1:30-2:1".into())));
+        let verses = [(1, 30), (1, 31), (2, 1)]
+            .map(|(chapter, number)| Verse {
+                chapter,
+                number,
+                text: "one".into(),
+            })
+            .into();
+        let passage = Passage::new(reference.clone(), "TB", verses).unwrap();
+
+        let _ = tab.found_with_style(
+            bible,
+            &reference,
+            Ok(Some(passage)),
+            &sdw_core::Styles::default().scripture,
+        );
+
+        assert_eq!(
+            *tab.found.as_ref().unwrap().chapters,
+            [(0, "Kejadian 1".into()), (2, "Kejadian 2".into())]
+        );
     }
 
     #[test]

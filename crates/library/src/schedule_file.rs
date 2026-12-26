@@ -18,7 +18,7 @@ use crate::songs::{
 };
 
 const FORMAT: &str = "solideoworship-schedule";
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 #[derive(Debug)]
 pub enum ScheduleFileError {
@@ -63,11 +63,13 @@ impl From<io::Error> for ScheduleFileError {
 }
 
 pub fn save(path: &Path, items: &[ScheduledItem]) -> Result<(), ScheduleFileError> {
-    let version = if items
+    let version = if items.iter().any(|entry| needs_latest_version(entry.item())) {
+        VERSION
+    } else if items
         .iter()
         .any(|entry| matches!(entry.item(), ScheduleItem::Presentation(_)))
     {
-        VERSION
+        4
     } else if items.iter().any(|entry| entry.background().is_some()) {
         3
     } else if items
@@ -125,6 +127,15 @@ pub fn open(path: &Path) -> Result<Vec<ScheduledItem>, ScheduleFileError> {
                 .ok_or(ScheduleFileError::InvalidItem { index })
         })
         .collect()
+}
+
+fn needs_latest_version(item: &ScheduleItem) -> bool {
+    match item {
+        ScheduleItem::Passage(passage) => {
+            passage.reference().chapter() != passage.reference().end_chapter()
+        }
+        ScheduleItem::Song(_) | ScheduleItem::Media(_) | ScheduleItem::Presentation(_) => false,
+    }
 }
 
 fn temporary_path(path: &Path) -> PathBuf {
@@ -200,6 +211,8 @@ enum ItemDto {
     Passage {
         book: u8,
         chapter: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_chapter: Option<u16>,
         verses: Option<[u16; 2]>,
         translation: String,
         text: Vec<VerseDto>,
@@ -224,8 +237,32 @@ enum ItemDto {
 
 #[derive(Serialize, Deserialize)]
 struct VerseDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chapter: Option<u16>,
     number: u16,
     text: String,
+}
+
+fn encode_verses(verses: &[Verse], chapter: u16) -> Vec<VerseDto> {
+    verses
+        .iter()
+        .map(|verse| VerseDto {
+            chapter: (verse.chapter != chapter).then_some(verse.chapter),
+            number: verse.number,
+            text: verse.text.to_string(),
+        })
+        .collect()
+}
+
+fn decode_verses(verses: Vec<VerseDto>, chapter: u16) -> Vec<Verse> {
+    verses
+        .into_iter()
+        .map(|verse| Verse {
+            chapter: verse.chapter.unwrap_or(chapter),
+            number: verse.number,
+            text: verse.text.into_boxed_str(),
+        })
+        .collect()
 }
 
 impl From<&ScheduleItem> for ItemDto {
@@ -240,20 +277,16 @@ impl From<&ScheduleItem> for ItemDto {
             },
             ScheduleItem::Passage(passage) => {
                 let reference = passage.reference();
+                let chapter = reference.chapter();
+                let end_chapter = reference.end_chapter();
 
                 Self::Passage {
                     book: reference.book().number(),
-                    chapter: reference.chapter(),
+                    chapter,
+                    end_chapter: (end_chapter != chapter).then_some(end_chapter),
                     verses: reference.verses().map(|(start, end)| [start, end]),
                     translation: passage.translation().to_owned(),
-                    text: passage
-                        .verses()
-                        .iter()
-                        .map(|verse| VerseDto {
-                            number: verse.number,
-                            text: verse.text.to_string(),
-                        })
-                        .collect(),
+                    text: encode_verses(passage.verses(), chapter),
                 }
             }
             ScheduleItem::Media(media) => Self::Media {
@@ -299,23 +332,18 @@ impl ItemDto {
             Self::Passage {
                 book,
                 chapter,
+                end_chapter,
                 verses,
                 translation,
                 text,
             } => {
-                let reference = Reference::new(
+                let reference = Reference::across(
                     Book::from_number(book)?,
-                    chapter,
+                    (chapter, end_chapter.unwrap_or(chapter)),
                     verses.map(|[start, end]| (start, end)),
                 )
                 .ok()?;
-                let verses = text
-                    .into_iter()
-                    .map(|verse| Verse {
-                        number: verse.number,
-                        text: verse.text.into_boxed_str(),
-                    })
-                    .collect();
+                let verses = decode_verses(text, chapter);
 
                 Passage::new(reference, &translation, verses).map(ScheduleItem::Passage)
             }
@@ -386,10 +414,12 @@ mod tests {
         let reference = Reference::new(Book::from_number(43).unwrap(), 3, Some((16, 17))).unwrap();
         let verses = vec![
             Verse {
+                chapter: 3,
                 number: 16,
                 text: "one".into(),
             },
             Verse {
+                chapter: 3,
                 number: 17,
                 text: "two".into(),
             },
@@ -463,6 +493,7 @@ mod tests {
         assert!(json.contains("\"format\": \"solideoworship-schedule\""));
         assert!(json.contains("\"version\": 1"));
         assert!(json.contains("\"type\": \"passage\""));
+        assert!(!json.contains("end_chapter"));
     }
 
     fn open_text(name: &str, text: &str) -> Result<Vec<ScheduledItem>, ScheduleFileError> {
@@ -493,9 +524,9 @@ mod tests {
         assert!(matches!(
             open_text(
                 "schedule-newer",
-                r#"{"format":"solideoworship-schedule","version":5,"items":[]}"#
+                r#"{"format":"solideoworship-schedule","version":6,"items":[]}"#
             ),
-            Err(ScheduleFileError::NewerVersion(5))
+            Err(ScheduleFileError::NewerVersion(6))
         ));
     }
 
@@ -560,6 +591,29 @@ mod tests {
         let json = fs::read_to_string(&path).unwrap();
         assert!(json.contains("\"version\": 3"));
         assert!(json.contains("\"background\""));
+        assert_eq!(open(&path).unwrap(), items);
+    }
+
+    #[test]
+    fn cross_chapter_passages_use_version_5_and_round_trip() {
+        let dir = TempDir::new("schedule-cross-chapter");
+        let path = dir.path().join("cross.sdw");
+        let verses = [(1, 31), (2, 1)]
+            .map(|(chapter, number)| Verse {
+                chapter,
+                number,
+                text: "one".into(),
+            })
+            .into();
+        let reference = Reference::parse("Kej 1:31-2:1").unwrap();
+        let items = scheduled(vec![ScheduleItem::Passage(
+            Passage::new(reference, "TB", verses).unwrap(),
+        )]);
+
+        save(&path, &items).unwrap();
+        let json = fs::read_to_string(&path).unwrap();
+
+        assert!(json.contains("\"version\": 5"));
         assert_eq!(open(&path).unwrap(), items);
     }
 

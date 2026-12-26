@@ -341,6 +341,7 @@ impl Localize for Error {
                 &[("position", position), ("message", message)],
             ),
             Self::Encoding => errors.encoding.into(),
+            Self::PassageTooLong { limit } => fill(errors.passage_too_long, &[("limit", limit)]),
             Self::Storage(error) => fill(errors.storage, &[("error", error)]),
             Self::Io(error) => fill(errors.io, &[("error", error)]),
         }
@@ -387,7 +388,10 @@ impl Localize for ReferenceError {
             Self::ReversedRange { start, end } => {
                 fill(reference.reversed_range, &[("start", start), ("end", end)])
             }
-            Self::CrossChapter => reference.cross_chapter.into(),
+            Self::ReversedChapters { start, end } => fill(
+                reference.reversed_chapters,
+                &[("start", start), ("end", end)],
+            ),
             Self::Trailing(rest) => fill(reference.trailing, &[("rest", rest)]),
         }
     }
