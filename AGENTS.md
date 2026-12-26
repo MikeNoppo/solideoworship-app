@@ -49,7 +49,7 @@ Cargo workspace. The split exists to keep iced out of the domain layer's rebuild
 - `crates/media` (`sdw-media`) — media decoding, resizing/thumbnails, byte-budgeted image LRU cache, lock-free audio ring buffer (`cpal`), and FFmpeg probing/playback behind the `ffmpeg` feature. Uses `vendor/ac-ffmpeg` (patched via `[patch.crates-io]` in root `Cargo.toml`) to cap FFmpeg filter graphs to one thread and handle PCM streams with unspecified channel layouts.
 - `crates/app` (`sdw-app`) — the iced daemon binary (plus the `sdw-updater` helper binary). Video frames are rendered through a custom `wgpu` shader (`render/video_shader.rs`).
 
-Bibles are imported from Zefania XML by a streaming `quick-xml` reader (`zefania.rs`) inside one transaction, so a broken file leaves nothing behind. `NOTE`/`XREF` content is dropped so footnotes never reach the projector. Verses live in a `WITHOUT ROWID` table keyed by `(bible_id, book, chapter, verse)`; a passage lookup is one primary-key range scan.
+Bibles are imported from Zefania XML by a streaming `quick-xml` reader (`zefania.rs`) inside one transaction, so a broken file leaves nothing behind. `NOTE`/`XREF` content is dropped so footnotes never reach the projector. Verses live in a `WITHOUT ROWID` table keyed by `(bible_id, book, chapter, verse)`; a passage lookup is one primary-key range scan, also across chapters, and stops at `PASSAGE_LIMIT` verses so a mistyped range cannot build an endless slide list. A new chapter always starts a new slide.
 
 Schema changes are appended to `MIGRATIONS` in `migrate.rs` and tracked with `PRAGMA user_version`. Never edit a migration that has shipped — testers keep their databases between milestones.
 
@@ -71,7 +71,7 @@ The stage display is called `foldback` in code (`app_foldback.rs`, `foldback_dia
 
 Songs, scripture, and media items all compile into a `SlideDeck` of `Slide`s. A schedule entry keeps its source `ScheduledItem` (the `ScheduleItem` plus an optional background) next to the compiled deck, so decks can be recompiled when slide limits or styles change. The live engine and the renderer are meant to know only `Slide` — never where it came from. Adding slide decks or other content later should mean adding a compiler, not touching the live engine. Keep this boundary intact.
 
-Background media resolves in one order: a media item's own `Slide::media`, then the schedule item's background (`SlideDeck::background`, set by dragging media onto a schedule row), then the theme's global `background_media` ("Song bg"/"Bible bg"). An item background lives in the schedule and its `.sdw` file (format version 3, written only when an item has one), never in the song library. `SlideDeck::background_or` applies that order for the preview. Go Live folds it into the `live_theme` snapshot, so a background dropped onto the live item reaches the projector on the next Go Live.
+Background media resolves in one order: a media item's own `Slide::media`, then the schedule item's background (`SlideDeck::background`, set by dragging media onto a schedule row), then the theme's global `background_media` ("Song bg"/"Bible bg"). An item background lives in the schedule and its `.sdw` file (format version 3, written only when an item has one; version 4 only for presentations, version 5 only when a passage spans chapters), never in the song library. `SlideDeck::background_or` applies that order for the preview. Go Live folds it into the `live_theme` snapshot, so a background dropped onto the live item reaches the projector on the next Go Live.
 
 ### Internationalisation
 

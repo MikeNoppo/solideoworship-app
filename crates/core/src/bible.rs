@@ -214,7 +214,10 @@ pub enum ReferenceError {
         start: u16,
         end: u16,
     },
-    CrossChapter,
+    ReversedChapters {
+        start: u16,
+        end: u16,
+    },
     Trailing(Box<str>),
 }
 
@@ -222,7 +225,9 @@ impl fmt::Display for ReferenceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => f.write_str("Enter a verse reference, e.g. Yoh 3:16."),
-            Self::MissingBook => f.write_str("A reference must start with a book name, e.g. Yoh 3:16."),
+            Self::MissingBook => {
+                f.write_str("A reference must start with a book name, e.g. Yoh 3:16.")
+            }
             Self::UnknownBook(input) => write!(f, "Unknown book \"{input}\"."),
             Self::AmbiguousBook { input, candidates } => {
                 write!(f, "\"{input}\" could mean ")?;
@@ -242,9 +247,9 @@ impl fmt::Display for ReferenceError {
             Self::ReversedRange { start, end } => {
                 write!(f, "Reversed verse range: {start} is greater than {end}.")
             }
-            Self::CrossChapter => f.write_str(
-                "Ranges across chapters are not supported yet. Add each chapter as a separate item.",
-            ),
+            Self::ReversedChapters { start, end } => {
+                write!(f, "Reversed chapter range: {start} is greater than {end}.")
+            }
             Self::Trailing(rest) => write!(
                 f,
                 "Could not understand \"{rest}\". Use a format like Yoh 3:16-18."
@@ -259,6 +264,7 @@ impl std::error::Error for ReferenceError {}
 pub struct Reference {
     book: Book,
     chapter: u16,
+    end_chapter: u16,
     verses: Option<(u16, u16)>,
 }
 
@@ -268,11 +274,30 @@ impl Reference {
         chapter: u16,
         verses: Option<(u16, u16)>,
     ) -> Result<Self, ReferenceError> {
-        if chapter == 0 || verses.is_some_and(|(start, _)| start == 0) {
+        Self::across(book, (chapter, chapter), verses)
+    }
+
+    pub fn across(
+        book: Book,
+        (chapter, end_chapter): (u16, u16),
+        verses: Option<(u16, u16)>,
+    ) -> Result<Self, ReferenceError> {
+        if chapter == 0
+            || end_chapter == 0
+            || verses.is_some_and(|(start, end)| start == 0 || end == 0)
+        {
             return Err(ReferenceError::InvalidNumber);
         }
 
+        if chapter > end_chapter {
+            return Err(ReferenceError::ReversedChapters {
+                start: chapter,
+                end: end_chapter,
+            });
+        }
+
         if let Some((start, end)) = verses
+            && chapter == end_chapter
             && start > end
         {
             return Err(ReferenceError::ReversedRange { start, end });
@@ -281,6 +306,7 @@ impl Reference {
         Ok(Self {
             book,
             chapter,
+            end_chapter,
             verses,
         })
     }
@@ -313,20 +339,30 @@ impl Reference {
             return Self::new(book, 1, (verses != (1, 1)).then_some(verses));
         }
 
-        if cursor.eat(DASHES) {
-            return Err(ReferenceError::CrossChapter);
-        }
+        let mut end_chapter = chapter;
 
-        let verses = if cursor.eat(CHAPTER_SEPARATORS) {
+        let verses = if cursor.eat(DASHES) {
+            end_chapter = cursor.number()?.ok_or_else(|| match cursor.trailing() {
+                ReferenceError::MissingVerse => ReferenceError::MissingChapter,
+                error => error,
+            })?;
+
+            if cursor.eat(CHAPTER_SEPARATORS) {
+                Some((1, cursor.number()?.ok_or_else(|| cursor.trailing())?))
+            } else {
+                None
+            }
+        } else if cursor.eat(CHAPTER_SEPARATORS) {
             let start = cursor.number()?.ok_or_else(|| cursor.trailing())?;
-            let end = if cursor.eat(DASHES) {
+            let mut end = if cursor.eat(DASHES) {
                 cursor.number()?.ok_or_else(|| cursor.trailing())?
             } else {
                 start
             };
 
             if cursor.eat(CHAPTER_SEPARATORS) {
-                return Err(ReferenceError::CrossChapter);
+                end_chapter = end;
+                end = cursor.number()?.ok_or_else(|| cursor.trailing())?;
             }
 
             Some((start, end))
@@ -338,7 +374,7 @@ impl Reference {
             return Err(cursor.trailing());
         }
 
-        Self::new(book, chapter, verses)
+        Self::across(book, (chapter, end_chapter), verses)
     }
 
     pub fn book(&self) -> Book {
@@ -349,8 +385,24 @@ impl Reference {
         self.chapter
     }
 
+    pub fn end_chapter(&self) -> u16 {
+        self.end_chapter
+    }
+
     pub fn verses(&self) -> Option<(u16, u16)> {
         self.verses
+    }
+
+    pub fn bounds(&self) -> ((u16, u16), (u16, u16)) {
+        let (start, end) = self.verses.unwrap_or((1, u16::MAX));
+
+        ((self.chapter, start), (self.end_chapter, end))
+    }
+
+    pub fn contains(&self, position: (u16, u16)) -> bool {
+        let (start, end) = self.bounds();
+
+        (start..=end).contains(&position)
     }
 }
 
@@ -359,6 +411,10 @@ impl fmt::Display for Reference {
         write!(f, "{} {}", self.book.name(), self.chapter)?;
 
         match self.verses {
+            None if self.chapter != self.end_chapter => write!(f, "-{}", self.end_chapter),
+            Some((start, end)) if self.chapter != self.end_chapter => {
+                write!(f, ":{start}-{}:{end}", self.end_chapter)
+            }
             Some((start, end)) if start == end => write!(f, ":{start}"),
             Some((start, end)) => write!(f, ":{start}-{end}"),
             None => Ok(()),
@@ -436,8 +492,15 @@ impl Cursor<'_> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verse {
+    pub chapter: u16,
     pub number: u16,
     pub text: Box<str>,
+}
+
+impl Verse {
+    pub fn position(&self) -> (u16, u16) {
+        (self.chapter, self.number)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -449,21 +512,23 @@ pub struct Passage {
 
 impl Passage {
     pub fn new(reference: Reference, translation: &str, verses: Vec<Verse>) -> Option<Self> {
-        let first = verses.first()?.number;
-        let last = verses.last()?.number;
+        let (chapter, first) = verses.first()?.position();
+        let (end_chapter, last) = verses.last()?.position();
 
+        let numbered = verses.iter().all(|verse| verse.number > 0);
         let ascending = verses
             .windows(2)
-            .all(|pair| pair[0].number < pair[1].number);
-        let inside = reference
-            .verses
-            .is_none_or(|(start, end)| start <= first && last <= end);
+            .all(|pair| pair[0].position() < pair[1].position());
+        let inside =
+            reference.contains((chapter, first)) && reference.contains((end_chapter, last));
 
-        if first == 0 || !ascending || !inside {
+        if !numbered || !ascending || !inside {
             return None;
         }
 
         let reference = Reference {
+            chapter,
+            end_chapter,
             verses: reference.verses.map(|_| (first, last)),
             ..reference
         };
@@ -502,6 +567,7 @@ mod tests {
         numbers
             .iter()
             .map(|&number| Verse {
+                chapter: 23,
                 number,
                 text: format!("ayat {number}").into_boxed_str(),
             })
@@ -710,8 +776,19 @@ mod tests {
                 "Yoh 3:18-16",
                 ReferenceError::ReversedRange { start: 18, end: 16 },
             ),
-            ("Yoh 3:16-4:2", ReferenceError::CrossChapter),
-            ("Mzm 23-24", ReferenceError::CrossChapter),
+            (
+                "Yoh 4-3",
+                ReferenceError::ReversedChapters { start: 4, end: 3 },
+            ),
+            (
+                "Yoh 4:1-3:36",
+                ReferenceError::ReversedChapters { start: 4, end: 3 },
+            ),
+            ("Mzm 23-", ReferenceError::MissingChapter),
+            ("Yoh 3:16-4:", ReferenceError::MissingVerse),
+            ("Yoh 3:16-4:0", ReferenceError::InvalidNumber),
+            ("Yoh 3-0", ReferenceError::InvalidNumber),
+            ("Mzm 23-24 abc", ReferenceError::Trailing("abc".into())),
             ("Yoh 3:16,18", ReferenceError::Trailing(",18".into())),
             ("Yoh 3:16 abc", ReferenceError::Trailing("abc".into())),
         ];
@@ -723,7 +800,15 @@ mod tests {
 
     #[test]
     fn displayed_reference_parses_back() {
-        for input in ["Yoh 3:16-18", "Kej 1", "1 Kor 13:4", "Kid 2:1"] {
+        for input in [
+            "Yoh 3:16-18",
+            "Kej 1",
+            "1 Kor 13:4",
+            "Kid 2:1",
+            "Kej 1:26-2:3",
+            "Mzm 23-24",
+            "Yoh 3-4:2",
+        ] {
             let reference = Reference::parse(input).unwrap();
 
             assert_eq!(Reference::parse(&reference.to_string()), Ok(reference));
@@ -769,9 +854,97 @@ mod tests {
     #[test]
     fn multi_chapter_book_is_unaffected() {
         assert_eq!(parsed("Yoh 3"), (43, 3, None));
-        assert_eq!(
-            Reference::parse("Mzm 23-24"),
-            Err(ReferenceError::CrossChapter)
-        );
+        assert_eq!(parsed("Mzm 23-24"), (19, 23, None));
+    }
+
+    #[test]
+    fn ranges_can_span_chapters() {
+        let cases = [
+            ("Kej 1:26-2:3", (1, 2), Some((26, 3)), "Kejadian 1:26-2:3"),
+            (
+                "kej 1.26 \u{2013} 2.3",
+                (1, 2),
+                Some((26, 3)),
+                "Kejadian 1:26-2:3",
+            ),
+            ("Mzm 23-24", (23, 24), None, "Mazmur 23-24"),
+            ("Yoh 3-4:2", (3, 4), Some((1, 2)), "Yohanes 3:1-4:2"),
+            ("Yoh 3-3", (3, 3), None, "Yohanes 3"),
+            ("Yoh 3:16-3:18", (3, 3), Some((16, 18)), "Yohanes 3:16-18"),
+        ];
+
+        for (input, chapters, verses, displayed) in cases {
+            let reference = Reference::parse(input).unwrap();
+
+            assert_eq!(
+                (reference.chapter(), reference.end_chapter()),
+                chapters,
+                "{input}"
+            );
+            assert_eq!(reference.verses(), verses, "{input}");
+            assert_eq!(reference.to_string(), displayed, "{input}");
+        }
+    }
+
+    #[test]
+    fn reference_contains_every_position_between_its_ends() {
+        let range = Reference::parse("Kej 1:26-3:2").unwrap();
+
+        for inside in [(1, 26), (1, 31), (2, 1), (2, 99), (3, 2)] {
+            assert!(range.contains(inside), "{inside:?}");
+        }
+        for outside in [(1, 25), (3, 3), (4, 1)] {
+            assert!(!range.contains(outside), "{outside:?}");
+        }
+        assert!(Reference::parse("Kej 1-2").unwrap().contains((2, 25)));
+    }
+
+    fn positions(positions: &[(u16, u16)]) -> Vec<Verse> {
+        positions
+            .iter()
+            .map(|&(chapter, number)| Verse {
+                chapter,
+                number,
+                text: "ayat".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cross_chapter_passage_narrows_both_ends_to_existing_verses() {
+        let cases = [
+            (
+                "Kej 1:30-2:99",
+                &[(1, 30), (1, 31), (2, 1)][..],
+                "Kejadian 1:30-2:1",
+            ),
+            ("Kej 1:30-2:9", &[(1, 30), (1, 31)][..], "Kejadian 1:30-31"),
+            ("Kej 49-60", &[(49, 1), (50, 1)][..], "Kejadian 49-50"),
+            ("Kej 50-60", &[(50, 1), (50, 2)][..], "Kejadian 50"),
+        ];
+
+        for (input, verses, expected) in cases {
+            let passage =
+                Passage::new(Reference::parse(input).unwrap(), "TB", positions(verses)).unwrap();
+
+            assert_eq!(passage.reference().to_string(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn cross_chapter_passage_rejects_misplaced_verses() {
+        let reference = Reference::parse("Kej 1:30-2:3").unwrap();
+
+        for verses in [
+            &[(2, 1), (1, 31)][..],
+            &[(1, 29), (2, 1)][..],
+            &[(1, 31), (2, 4)][..],
+            &[(1, 31), (2, 0), (2, 1)][..],
+        ] {
+            assert!(
+                Passage::new(reference.clone(), "TB", positions(verses)).is_none(),
+                "{verses:?}"
+            );
+        }
     }
 }

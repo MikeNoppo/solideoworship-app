@@ -235,13 +235,13 @@ fn scripture_deck(
 ) -> SlideDeck {
     let reference = passage.reference();
     let translation = passage.translation();
-    let book_chapter = format!("{} {}", reference.book().name(), reference.chapter());
+    let book = reference.book().name();
     let slides = verse_groups(
         passage.verses(),
         max_chars,
         style.is_some_and(|style| style.one_verse_per_slide),
     )
-    .map(|group| verse_slide(&book_chapter, translation, group, style))
+    .map(|group| verse_slide(book, translation, group, style))
     .collect();
 
     SlideDeck {
@@ -287,7 +287,11 @@ fn verse_groups(
 
             // A verse is never split in the middle; the character limit only decides how many
             // whole verses fit on one slide.
-            if index > 0 && (one_verse_per_slide || length + chars > max_chars) {
+            if index > 0
+                && (one_verse_per_slide
+                    || verse.chapter != rest[0].chapter
+                    || length + chars > max_chars)
+            {
                 break;
             }
 
@@ -302,7 +306,7 @@ fn verse_groups(
 }
 
 fn verse_slide(
-    book_chapter: &str,
+    book: &str,
     translation: &str,
     group: &[Verse],
     style: Option<&ScriptureStyle>,
@@ -319,13 +323,13 @@ fn verse_slide(
         .collect::<Vec<_>>()
         .join(" ");
 
-    let first = group.first().map(|verse| verse.number).unwrap_or_default();
+    let (chapter, first) = group.first().map(Verse::position).unwrap_or_default();
     let last = group.last().map(|verse| verse.number).unwrap_or_default();
 
     let reference = if first == last {
-        format!("{book_chapter}:{first}")
+        format!("{book} {chapter}:{first}")
     } else {
-        format!("{book_chapter}:{first}-{last}")
+        format!("{book} {chapter}:{first}-{last}")
     };
 
     let format = style.map_or(ReferenceFormat::Parentheses, |style| style.reference_format);
@@ -555,6 +559,7 @@ mod tests {
         let verses = verses
             .iter()
             .map(|&(number, text)| Verse {
+                chapter,
                 number,
                 text: text.into(),
             })
@@ -580,6 +585,29 @@ mod tests {
         assert_eq!(deck.len(), 2);
         assert!(deck.slides[0].body.starts_with("16 "));
         assert!(deck.slides[1].body.starts_with("17 "));
+    }
+
+    #[test]
+    fn a_new_chapter_always_starts_a_new_slide() {
+        let verses = [(1, 30), (1, 31), (2, 1), (2, 2)]
+            .map(|(chapter, number)| Verse {
+                chapter,
+                number,
+                text: "pendek".into(),
+            })
+            .into();
+        let passage =
+            Passage::new(Reference::parse("Kej 1:30-2:2").unwrap(), "TB", verses).unwrap();
+        let deck = scripture(&passage, 1000);
+
+        assert_eq!(&*deck.title, "Kejadian 1:30-2:2 (TB)");
+        let labels: Vec<_> = deck
+            .slides
+            .iter()
+            .map(|slide| slide.label.as_deref().unwrap())
+            .collect();
+        assert_eq!(labels, ["Kejadian 1:30-31", "Kejadian 2:1-2"]);
+        assert_eq!(scripture_len(&passage, 1000), 2);
     }
 
     #[test]
@@ -675,10 +703,12 @@ mod tests {
         let reference = Reference::new(Book::from_number(19).unwrap(), 23, Some((1, 2))).unwrap();
         let verses = vec![
             Verse {
+                chapter: 23,
                 number: 1,
                 text: "one".into(),
             },
             Verse {
+                chapter: 23,
                 number: 2,
                 text: "two".into(),
             },

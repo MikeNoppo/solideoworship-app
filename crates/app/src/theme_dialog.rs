@@ -855,6 +855,7 @@ fn sample_passage() -> ScheduleItem {
             t().theme.sample_verse_3,
         ])
         .map(|(number, text)| Verse {
+            chapter: 23,
             number,
             text: text.into(),
         })
