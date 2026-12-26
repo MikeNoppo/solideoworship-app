@@ -556,7 +556,7 @@
     "missing_verse": "Nomor ayat belum diisi.",
     "invalid_number": "Nomor pasal dan ayat harus dimulai dari 1.",
     "reversed_range": "Rentang ayat terbalik: {start} lebih besar dari {end}.",
-    "cross_chapter": "Rentang lintas pasal belum didukung. Tambahkan tiap pasal sebagai item terpisah.",
+    "reversed_chapters": "Rentang pasal terbalik: {start} lebih besar dari {end}.",
     "trailing": "Bagian \"{rest}\" tidak dimengerti. Gunakan format seperti Yoh 3:16-18."
   },
   "settings": {

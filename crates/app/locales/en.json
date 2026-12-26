@@ -556,7 +556,7 @@
     "missing_verse": "The verse number is missing.",
     "invalid_number": "Chapter and verse numbers start at 1.",
     "reversed_range": "Reversed verse range: {start} is greater than {end}.",
-    "cross_chapter": "Ranges across chapters are not supported yet. Add each chapter as a separate item.",
+    "reversed_chapters": "Reversed chapter range: {start} is greater than {end}.",
     "trailing": "Could not understand \"{rest}\". Use a format like Yoh 3:16-18."
   },
   "settings": {

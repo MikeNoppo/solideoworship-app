@@ -375,7 +375,10 @@ impl Localize for ReferenceError {
             Self::ReversedRange { start, end } => {
                 fill(reference.reversed_range, &[("start", start), ("end", end)])
             }
-            Self::CrossChapter => reference.cross_chapter.into(),
+            Self::ReversedChapters { start, end } => fill(
+                reference.reversed_chapters,
+                &[("start", start), ("end", end)],
+            ),
             Self::Trailing(rest) => fill(reference.trailing, &[("rest", rest)]),
         }
     }
