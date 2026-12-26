@@ -28,15 +28,10 @@ impl App {
             return Task::none();
         };
         let preference = display.preference();
-        self.settings.output.monitor = Some(preference.clone());
         self.dismiss_menus();
         self.reconnected();
-        let save = self.store.run(
-            move |library| {
-                let mut settings = library.settings()?;
-                settings.output.monitor = Some(preference);
-                library.save_settings(&settings)
-            },
+        let save = self.update_settings(
+            move |settings| settings.output.monitor = Some(preference.clone()),
             Message::MonitorSaved,
         );
         Task::batch([self.select_display(id), save])

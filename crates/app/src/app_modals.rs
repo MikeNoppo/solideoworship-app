@@ -281,14 +281,26 @@ impl App {
         }
     }
 
-    pub(crate) fn save_ui_scale(&self, scale: u16) -> Task<Message> {
+    pub(crate) fn save_ui_scale(&mut self, scale: u16) -> Task<Message> {
+        self.update_settings(
+            move |settings| settings.general.ui_scale = scale,
+            Message::UiScaleSaved,
+        )
+    }
+
+    pub(crate) fn update_settings(
+        &mut self,
+        edit: impl Fn(&mut Settings) + Send + 'static,
+        on_saved: fn(Outcome<()>) -> Message,
+    ) -> Task<Message> {
+        edit(&mut self.settings);
         self.store.run(
             move |library| {
                 let mut settings = library.settings()?;
-                settings.general.ui_scale = scale;
+                edit(&mut settings);
                 library.save_settings(&settings)
             },
-            Message::UiScaleSaved,
+            on_saved,
         )
     }
 
