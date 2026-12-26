@@ -159,7 +159,7 @@ impl Library {
         })
     }
 
-    pub fn passage(&self, bible: BibleId, reference: &Reference) -> Result<Passage, Error> {
+    fn passage(&self, bible: BibleId, reference: &Reference) -> Result<Passage, Error> {
         let translation = self.abbreviation(bible)?;
         let verses = self.verses(
             bible,
@@ -180,10 +180,13 @@ impl Library {
     pub fn passage_with_parallel(
         &self,
         bible: BibleId,
-        parallel: BibleId,
+        parallel: Option<BibleId>,
         reference: &Reference,
     ) -> Result<(Passage, ParallelMatch), Error> {
         let passage = self.passage(bible, reference)?;
+        let Some(parallel) = parallel else {
+            return Ok((passage, ParallelMatch::Aligned));
+        };
         let translation = self.abbreviation(parallel)?;
         let requested = reference.bounds().0;
         let start = self.covering_start(parallel, reference.book(), requested)?;
@@ -738,7 +741,7 @@ mod tests {
 
         for (parallel, translations, expected) in cases {
             let (passage, found) = library
-                .passage_with_parallel(first, parallel, &reference)
+                .passage_with_parallel(first, Some(parallel), &reference)
                 .unwrap();
 
             assert_eq!(passage.translations(), translations);
@@ -752,7 +755,7 @@ mod tests {
         let first = import(&mut library, "TB", first);
         let second = import(&mut library, "BIS", second);
         let (passage, found) = library
-            .passage_with_parallel(first, second, &Reference::parse(reference).unwrap())
+            .passage_with_parallel(first, Some(second), &Reference::parse(reference).unwrap())
             .unwrap();
         let numbers = passage.parallel().map_or_else(Vec::new, |parallel| {
             parallel.verses().iter().map(|verse| verse.number).collect()

@@ -53,7 +53,7 @@ use iced::{Element, Subscription, Task, Theme, event, window};
 use sdw_app::update::Restart;
 use sdw_core::theme::SlideTheme;
 use sdw_core::{MediaKind, OutputState, Presentation, ScheduleItem, Settings, Song};
-use sdw_library::{MediaId, MediaSummary, ParallelMatch, SongId, SongSummary};
+use sdw_library::{MediaId, MediaSummary, SongId, SongSummary};
 
 use crate::alerts::{AlertDialog, AlertRuntime};
 use crate::app_foldback::Foldback;
@@ -1543,23 +1543,14 @@ impl App {
                 let query = lookup.clone();
 
                 self.store.run(
-                    move |library| {
-                        let found = match query.parallel {
-                            Some(parallel) => library.passage_with_parallel(
-                                query.bible,
-                                parallel,
-                                &query.reference,
-                            ),
-                            None => library
-                                .passage(query.bible, &query.reference)
-                                .map(|passage| (passage, ParallelMatch::Aligned)),
-                        };
-
-                        match found {
-                            Ok(found) => Ok(Some(found)),
-                            Err(sdw_library::Error::NotFound) => Ok(None),
-                            Err(error) => Err(error),
-                        }
+                    move |library| match library.passage_with_parallel(
+                        query.bible,
+                        query.parallel,
+                        &query.reference,
+                    ) {
+                        Ok(found) => Ok(Some(found)),
+                        Err(sdw_library::Error::NotFound) => Ok(None),
+                        Err(error) => Err(error),
                     },
                     move |result| Message::PassageFound(lookup, result),
                 )
