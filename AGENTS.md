@@ -65,7 +65,7 @@ The stage display is called `foldback` in code (`app_foldback.rs`, `foldback_dia
 - The projector wins a shared screen: a screen the open output uses cannot be picked for the stage, and opening or moving the output onto the stage screen closes the stage display with a notice. Losing one of the two screens never closes the other window. `Escape` closes only the stage display when pressed there (`Message::EscapePressed` carries the window).
 - "On air", the LIVE badge, and media playback depend on `output` only. `App::is_presenting` covers both windows and blocks update installation.
 - iced rebuilds and redraws every window after each message, including every video frame. The font size that fills the screen is therefore searched in `App::fit_foldback`, and only when the slide, message, or window size changes, never in `view`.
-- The clock and timer text is formatted by `Message::FoldbackTick`: every second while the timer runs and the stage window or its dialog is open, every five seconds while only the clock is visible, otherwise not at all. `FoldbackTimer` in `sdw-core` takes the current `Instant` as an argument. `chrono` (feature `clock` only) is there because std cannot read the local time.
+- The clock and timer text is formatted by `Message::FoldbackTick`: every second while the timer runs and the stage window or its dialog is open, every five seconds while only the clock is visible, otherwise not at all. `FoldbackTimer` in `sdw-core` takes the current `Instant` as an argument. `jiff` is there because std cannot read the local time; its `tzdb-bundle-platform` feature ships the time zone data Windows lacks.
 
 ### Unifying slide abstraction
 

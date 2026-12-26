@@ -43,8 +43,8 @@ impl Foldback {
         let reading = self.timer.reading(now);
         self.timer_text = reading.to_string().into_boxed_str();
         self.overtime = reading.overtime;
-        self.clock = chrono::Local::now()
-            .format("%H:%M")
+        self.clock = jiff::ZonedDateTime::now()
+            .strftime("%H:%M")
             .to_string()
             .into_boxed_str();
     }
