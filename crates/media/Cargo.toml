@@ -18,4 +18,4 @@ lru = "0.19"
 quick-xml.workspace = true
 sdw-core.workspace = true
 sha2 = "0.11"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
