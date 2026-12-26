@@ -53,7 +53,7 @@ impl Editor {
             action(
                 Tone::Ghost,
                 Some(icon::ROTATE_CCW),
-                copy.reset,
+                t().common.reset,
                 None,
                 (!self.busy && *fmt != BoxFormat::default())
                     .then_some(msg(FormatMessage::ResetTarget)),

@@ -10,6 +10,7 @@ use iced::{Point, Size};
 use super::{App, Modal, Notice, SaveFailure};
 use crate::display::Display;
 use crate::editor;
+use crate::foldback_dialog::Message as FoldbackMessage;
 use crate::i18n::{fill, t};
 use crate::message::{LibraryTab, MediaDrop, MediaView, Menu, Message, Pending, UnsavedChoice};
 
@@ -2847,4 +2848,280 @@ fn alerts_queue_visibility_modal_and_rendering() {
     assert!(!app.alerts.is_active());
     assert!(!app.has_animation());
     assert!(!app.alerts.needs_hold_timer(&app.settings.alerts));
+}
+
+fn app_with_foldback() -> (App, window::Id, window::Id) {
+    let mut app = live_with_two_songs();
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(1, "HDMI-1"),
+        screen(2, "eDP-1"),
+        screen(3, "Stage TV"),
+    ])));
+    foldback(&mut app, FoldbackMessage::ScreenSelected(3));
+    foldback(&mut app, FoldbackMessage::Open);
+    let _ = app.update(Message::ModalDismissed);
+    let output = app.output.unwrap();
+    let stage = app.foldback.window.unwrap();
+    (app, output, stage)
+}
+
+fn foldback(app: &mut App, message: FoldbackMessage) {
+    let _ = app.update(Message::FoldbackRequested);
+    let _ = app.update(Message::FoldbackDialog(message));
+}
+
+fn has_foldback_notice(app: &App) -> bool {
+    app.notices.iter().any(|notice| {
+        matches!(
+            notice,
+            Notice::FoldbackDisconnected(_) | Notice::FoldbackDisplaced
+        )
+    })
+}
+
+fn press_escape(app: &mut App, window: window::Id) {
+    use iced::keyboard::{Event, Key, key::Named};
+    let mut event = alt_key(iced::keyboard::Modifiers::empty(), false);
+    let iced::Event::Keyboard(Event::KeyPressed { key, .. }) = &mut event else {
+        unreachable!();
+    };
+    *key = Key::Named(Named::Escape);
+    let message = super::operator_shortcut(event, iced::event::Status::Ignored, window).unwrap();
+    let _ = app.update(message);
+}
+
+#[test]
+fn stage_display_opens_next_to_the_projector_and_closes_on_its_own() {
+    let (mut app, output, stage) = app_with_foldback();
+    assert_ne!(output, stage);
+    assert_eq!(app.foldback.display, Some(3));
+    assert_eq!(app.output_display, Some(1));
+
+    let _ = app.update(Message::WindowClosed(stage));
+    assert!(app.foldback.window.is_none());
+    assert_eq!(app.output, Some(output));
+
+    foldback(&mut app, FoldbackMessage::Open);
+    let stage = app.foldback.window.unwrap();
+    let _ = app.update(Message::WindowClosed(output));
+    assert!(app.output.is_none());
+    assert_eq!(app.foldback.window, Some(stage));
+    assert!(app.is_presenting());
+
+    let _ = app.update(Message::WindowClosed(stage));
+    assert!(!app.is_presenting());
+}
+
+#[test]
+fn moving_the_stage_display_reopens_it_only_after_the_old_window_closed() {
+    let (mut app, output, stage) = app_with_foldback();
+    foldback(&mut app, FoldbackMessage::ScreenSelected(2));
+    assert_eq!(app.foldback.window, Some(stage));
+    let _ = app.update(Message::WindowClosed(stage));
+    assert_eq!(app.foldback.display, Some(2));
+    assert_ne!(app.foldback.window, Some(stage));
+    assert_eq!(app.output, Some(output));
+}
+
+#[test]
+fn the_projector_wins_a_shared_screen() {
+    let (mut app, output, stage) = app_with_foldback();
+    foldback(&mut app, FoldbackMessage::ScreenSelected(1));
+    assert_eq!(app.foldback.selected, Some(3));
+
+    let _ = app.update(Message::DisplaySelected(3));
+    let _ = app.update(Message::WindowClosed(output));
+    assert_eq!(app.output_display, Some(3));
+    assert!(has_foldback_notice(&app));
+    let _ = app.update(Message::WindowClosed(stage));
+    assert!(app.foldback.window.is_none());
+
+    foldback(&mut app, FoldbackMessage::Open);
+    assert!(app.foldback.window.is_none());
+}
+
+#[test]
+fn losing_one_screen_leaves_the_other_window_open() {
+    let (mut app, output, stage) = app_with_foldback();
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(1, "HDMI-1"),
+        screen(2, "eDP-1"),
+    ])));
+    assert!(has_foldback_notice(&app));
+    assert!(app.disconnected.is_none());
+    let _ = app.update(Message::WindowClosed(stage));
+    assert!(app.foldback.window.is_none());
+    assert_eq!(app.foldback.selected, None);
+    assert_eq!(app.output, Some(output));
+
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(1, "HDMI-1"),
+        screen(8, "Stage TV"),
+    ])));
+    assert_eq!(app.foldback.selected, Some(8));
+
+    let (mut app, output, stage) = app_with_foldback();
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(2, "eDP-1"),
+        screen(3, "Stage TV"),
+    ])));
+    let _ = app.update(Message::WindowClosed(output));
+    assert!(app.output.is_none());
+    assert!(!has_foldback_notice(&app));
+    assert_eq!(app.foldback.window, Some(stage));
+}
+
+#[test]
+fn a_stage_display_can_follow_its_screen_to_a_new_id() {
+    let (mut app, _, stage) = app_with_foldback();
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(1, "HDMI-1"),
+        screen(9, "Stage TV"),
+    ])));
+    assert_eq!(app.foldback.window, Some(stage));
+    assert_eq!(app.foldback.display, Some(9));
+    assert_eq!(app.foldback.selected, Some(9));
+}
+
+#[test]
+fn another_screen_with_the_same_id_does_not_become_the_stage_screen() {
+    let (mut app, _, stage) = app_with_foldback();
+    let _ = app.update(Message::DisplaysLoaded(Ok(vec![
+        screen(1, "HDMI-1"),
+        screen(3, "Spare monitor"),
+    ])));
+    let _ = app.update(Message::WindowClosed(stage));
+    assert_eq!(app.foldback.selected, None);
+
+    foldback(&mut app, FoldbackMessage::Open);
+    assert!(app.foldback.window.is_none());
+}
+
+#[test]
+fn a_settings_save_queued_earlier_keeps_the_newer_stage_screen() {
+    let (mut app, _, _) = app_with_foldback();
+    let inflight = Box::new(app.settings.clone());
+    foldback(&mut app, FoldbackMessage::ScreenSelected(2));
+    let picked = app.settings.foldback.clone();
+    assert_ne!(inflight.foldback, picked);
+
+    let _ = app.update(Message::SettingsSaved(
+        app.modal_ticket,
+        false,
+        Ok(inflight),
+    ));
+    assert_eq!(app.settings.foldback, picked);
+}
+
+#[test]
+fn escape_closes_only_the_window_it_was_pressed_in() {
+    let (mut app, output, stage) = app_with_foldback();
+    app.reopen_output = true;
+    app.foldback.reopen = true;
+    press_escape(&mut app, stage);
+    assert!(app.reopen_output);
+    assert!(!app.foldback.reopen);
+
+    app.foldback.reopen = true;
+    press_escape(&mut app, output);
+    assert!(!app.reopen_output);
+    assert!(app.foldback.reopen);
+}
+
+#[test]
+fn section_shortcuts_work_from_the_stage_window() {
+    let (mut app, _, stage) = app_with_foldback();
+    app.schedule.push(
+        ScheduleItem::Song(Song::new("S", "[Verse 1]\none\n\n[Chorus]\ntwo", None)),
+        None,
+        &app.settings.styles,
+    );
+    let last = app.schedule.entries().len() - 1;
+    app.schedule.select(last);
+    let _ = app.update(Message::GoLive);
+    let _ = app.update(Message::SectionShortcutRequested(stage, 'c'));
+    assert_eq!(app.foldback_view().slide.unwrap().body.as_ref(), "two");
+}
+
+#[test]
+fn stage_lyrics_stay_visible_while_the_projector_hides_them() {
+    let (mut app, output, _) = app_with_foldback();
+    let body = app.foldback_view().slide.unwrap().body.clone();
+    assert_eq!(app.foldback_view().projector_mode, None);
+    for state in [OutputState::Black, OutputState::Clear, OutputState::Logo] {
+        let _ = app.update(Message::OutputStateChanged(state));
+        assert_eq!(app.foldback_view().slide.unwrap().body, body);
+        assert!(app.foldback_view().projector_mode.is_some());
+    }
+    let _ = app.update(Message::WindowClosed(output));
+    assert_eq!(app.foldback_view().projector_mode, None);
+}
+
+#[test]
+fn stage_messages_replace_each_other_and_never_reach_the_projector() {
+    let (mut app, _, _) = app_with_foldback();
+    let fitted = app.foldback_view().fit;
+    for text in ["  Ulangi   chorus ", "Lagu terakhir"] {
+        foldback(&mut app, FoldbackMessage::TextChanged(text.into()));
+        foldback(&mut app, FoldbackMessage::TextSent);
+    }
+    assert_eq!(app.foldback_view().message, Some("Lagu terakhir"));
+    assert_ne!(app.foldback_view().fit, fitted);
+    assert!(app.active_alert_view().is_none());
+
+    foldback(&mut app, FoldbackMessage::TextCleared);
+    assert_eq!(app.foldback_view().message, None);
+    assert_eq!(app.foldback_view().fit, fitted);
+}
+
+#[test]
+fn repeated_enter_in_the_minutes_field_never_pauses_or_resumes_the_timer() {
+    use std::time::{Duration, Instant};
+
+    let mut app = App::default();
+    foldback(&mut app, FoldbackMessage::MinutesChanged("5".into()));
+    for _ in 0..2 {
+        let _ = app.update(Message::FoldbackDialog(FoldbackMessage::MinutesSubmitted));
+        assert!(app.foldback.timer.is_running());
+    }
+
+    app.foldback.timer.reset();
+    app.foldback
+        .timer
+        .start(Instant::now() - Duration::from_secs(3));
+    let _ = app.update(Message::FoldbackDialog(FoldbackMessage::TimerToggled));
+    let _ = app.update(Message::FoldbackDialog(FoldbackMessage::MinutesSubmitted));
+    assert!(!app.foldback.timer.is_running());
+}
+
+#[test]
+fn stage_timer_starts_only_with_valid_minutes_and_ticks_only_when_needed() {
+    let mut app = App {
+        phase: super::Phase::Operator,
+        ..App::default()
+    };
+    let idle = app.subscription().units();
+
+    foldback(&mut app, FoldbackMessage::MinutesChanged("0".into()));
+    let _ = app.update(Message::FoldbackDialog(FoldbackMessage::TimerToggled));
+    assert!(!app.foldback.timer.is_running());
+    assert_eq!(app.subscription().units(), idle);
+    assert_eq!(app.foldback_view().timer, None);
+
+    foldback(&mut app, FoldbackMessage::MinutesChanged("5".into()));
+    let _ = app.update(Message::FoldbackDialog(FoldbackMessage::TimerToggled));
+    assert_eq!(app.foldback_view().timer, Some(("05:00", false)));
+    assert_eq!(app.subscription().units(), idle + 1);
+    let _ = app.update(Message::ModalDismissed);
+    assert!(app.foldback.timer.is_running());
+    assert_eq!(app.subscription().units(), idle);
+
+    foldback(&mut app, FoldbackMessage::TimerReset);
+    assert_eq!(app.subscription().units(), idle);
+
+    let (mut app, _, stage) = app_with_foldback();
+    app.phase = super::Phase::Operator;
+    let open = app.subscription().units();
+    let _ = app.update(Message::WindowClosed(stage));
+    assert_eq!(app.subscription().units(), open - 1);
 }

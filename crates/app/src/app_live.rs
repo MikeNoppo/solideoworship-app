@@ -28,15 +28,10 @@ impl App {
             return Task::none();
         };
         let preference = display.preference();
-        self.settings.output.monitor = Some(preference.clone());
         self.dismiss_menus();
         self.reconnected();
-        let save = self.store.run(
-            move |library| {
-                let mut settings = library.settings()?;
-                settings.output.monitor = Some(preference);
-                library.save_settings(&settings)
-            },
+        let save = self.update_settings(
+            move |settings| settings.output.monitor = Some(preference.clone()),
             Message::MonitorSaved,
         );
         Task::batch([self.select_display(id), save])
@@ -50,7 +45,7 @@ impl App {
         if self.modal.is_some() || self.live.is_none() {
             return Task::none();
         }
-        if self.output == Some(window) {
+        if self.output == Some(window) || self.foldback.window == Some(window) {
             self.navigate_section(shortcut);
         } else if self.control == Some(window) {
             let ticket = self.modal_ticket;
@@ -239,20 +234,7 @@ impl App {
     }
 
     pub(crate) fn apply_displays(&mut self, displays: Vec<Display>) -> Task<Message> {
-        let lost = match self.output_display {
-            Some(id) => match same_screen(&self.displays, &displays, id) {
-                Some(current) => {
-                    self.output_display = Some(current);
-                    None
-                }
-                None => self
-                    .displays
-                    .iter()
-                    .find(|display| display.id == id)
-                    .map(|display| display.name.clone()),
-            },
-            None => None,
-        };
+        let lost = track_screen(&self.displays, &displays, &mut self.output_display);
 
         if lost.is_some() {
             self.disconnected = lost.clone();
@@ -261,7 +243,8 @@ impl App {
         let kept = self
             .selected
             .and_then(|id| same_screen(&self.displays, &displays, id));
-        self.displays = displays;
+        let previous = std::mem::replace(&mut self.displays, displays);
+        let foldback = self.apply_foldback_displays(&previous);
 
         if self.settings.output.monitor.is_some() {
             self.selected = kept;
@@ -279,10 +262,10 @@ impl App {
         if lost.is_some() {
             self.reopen_output = false;
             self.notify(Notice::Disconnected);
-            return self.close_output();
+            return Task::batch([foldback, self.close_output()]);
         }
 
-        Task::none()
+        foldback
     }
 
     pub(crate) fn resolve_monitor(&mut self) {
@@ -357,13 +340,14 @@ impl App {
 
         let display_id = display.id;
         let settings = windows::output(display);
+        let foldback = self.yield_foldback_to_projector(display_id);
         self.playback = None;
         let (id, opened) = window::open(settings);
 
         self.output = Some(id);
         self.output_display = Some(display_id);
 
-        opened.map(Message::OutputOpened)
+        Task::batch([foldback, opened.map(Message::OutputOpened)])
     }
 
     pub(crate) fn close_output(&mut self) -> Task<Message> {
@@ -397,11 +381,33 @@ impl App {
             self.output_state = OutputState::default();
         }
 
+        if self.foldback.window == Some(id) {
+            return self.foldback_closed();
+        }
+
         Task::none()
     }
 }
 
-fn same_screen(old: &[Display], new: &[Display], id: u32) -> Option<u32> {
+pub(crate) fn track_screen(
+    old: &[Display],
+    new: &[Display],
+    tracked: &mut Option<u32>,
+) -> Option<Box<str>> {
+    let id = (*tracked)?;
+    match same_screen(old, new, id) {
+        Some(current) => {
+            *tracked = Some(current);
+            None
+        }
+        None => old
+            .iter()
+            .find(|display| display.id == id)
+            .map(|display| display.name.clone()),
+    }
+}
+
+pub(crate) fn same_screen(old: &[Display], new: &[Display], id: u32) -> Option<u32> {
     let previous = old.iter().find(|display| display.id == id)?;
     if new
         .iter()

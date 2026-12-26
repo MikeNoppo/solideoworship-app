@@ -14,7 +14,9 @@
     "verses_one": "{count} ayat",
     "verses_other": "{count} ayat",
     "digit_group": ".",
-    "undo": "Urungkan"
+    "undo": "Urungkan",
+    "pause": "Jeda",
+    "reset": "Reset"
   },
   "app": {
     "output_window_title": "SolideoWorship — Output",
@@ -39,7 +41,7 @@
     "downloading": "Mengunduh dan memverifikasi pembaruan…",
     "ready": "Pembaruan siap. SolideoWorship akan ditutup dan dibuka kembali.",
     "install": "Pasang dan mulai ulang",
-    "close_output": "Tutup output proyektor sebelum memasang pembaruan.",
+    "close_output": "Tutup output proyektor dan layar panggung sebelum memasang pembaruan.",
     "check_failed": "Pemeriksaan pembaruan gagal",
     "network": "GitHub Releases tidak dapat dijangkau. Periksa koneksi Anda dan coba lagi.",
     "metadata": "Informasi rilis tidak valid. Coba lagi nanti.",
@@ -179,7 +181,6 @@
     "nothing_to_preview": "Belum ada yang bisa di-preview",
     "nothing_to_preview_body": "Pilih item dari susunan acara, atau tambahkan dari library di bawah.",
     "play": "Putar",
-    "pause": "Jeda",
     "stop": "Henti",
     "mute": "Bisukan",
     "unmute": "Bunyikan",
@@ -392,7 +393,6 @@
   "format": {
     "target_body": "Lirik",
     "target_footer": "Copyright",
-    "reset": "Reset",
     "tab_style": "Gaya",
     "tab_text": "Teks",
     "tab_arrange": "Atur",
@@ -750,5 +750,31 @@
     "show_on_logo": "Tampil di layar Logo",
     "show_on_logo_hint": "Tetap tampilkan pengumuman saat mode layar Logo aktif.",
     "invalid_settings": "Periksa nilai pengaturan pengumuman sebelum menyimpan."
+  },
+  "foldback": {
+    "title": "Layar panggung",
+    "subtitle": "Layar terpisah untuk pemusik dan pembicara",
+    "window_title": "SolideoWorship — Panggung",
+    "screen": "LAYAR UNTUK PANGGUNG",
+    "pick_screen": "Pilih layar untuk panggung.",
+    "used_by_projector": "Dipakai proyektor",
+    "open": "Buka layar panggung",
+    "dismiss": "Tutup layar panggung",
+    "projector": "Proyektor",
+    "timer": "TIMER",
+    "countdown": "Hitung mundur",
+    "stopwatch": "Stopwatch",
+    "minutes": "menit (1–600)",
+    "start": "Mulai",
+    "resume": "Lanjutkan",
+    "timer_hint": "Timer tampil di panggung setelah dimulai. Hitung mundur terus berjalan melewati nol dengan warna merah.",
+    "message": "PESAN KE PANGGUNG",
+    "message_placeholder": "mis. Ulangi chorus",
+    "message_hint": "Pesan ini hanya terlihat di panggung dan tetap tampil sampai dihapus atau diganti.",
+    "send": "Kirim",
+    "clear_message": "Hapus pesan",
+    "close_hint": "Menutup jendela ini tidak menghentikan layar panggung, timer, atau pesan.",
+    "disconnected": "Layar panggung {screen} terputus. Sambungkan kembali, lalu muat ulang layar.",
+    "displaced": "Layar panggung ditutup karena layarnya sekarang dipakai proyektor."
   }
 }

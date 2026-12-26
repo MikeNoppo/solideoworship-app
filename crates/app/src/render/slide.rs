@@ -24,6 +24,8 @@ use sdw_media::VideoFrame;
 use super::{fonts, video_shader};
 use crate::logo;
 
+const MIN_UNWRAPPED_RATIO: f32 = 0.6;
+
 pub fn color(rgb: Rgb) -> Color {
     Color::from_rgb(rgb.r, rgb.g, rgb.b)
 }
@@ -590,10 +592,7 @@ pub(crate) fn resolved_box_text_style(
                     .header
                     .as_deref()
                     .or_else(|| slide.label.as_deref().filter(|_| theme.show_label));
-                let content = slide
-                    .formatted_body
-                    .as_deref()
-                    .unwrap_or(slide.body.as_ref());
+                let content = slide.display_body();
                 if content.trim().is_empty() && top.is_none() {
                     max_size
                 } else {
@@ -676,6 +675,43 @@ where
         }
     }
     low.floor().max(min_size)
+}
+
+pub fn fitted_text_size(
+    content: &str,
+    font: Font,
+    line_height: f32,
+    area: Size,
+    sizes: std::ops::RangeInclusive<f32>,
+) -> f32 {
+    let run = |size| Run {
+        content,
+        font,
+        size,
+        line_height: typography::LineHeight::Relative(line_height),
+        align: text::Alignment::Center,
+        color: Rgb::from_rgb8(255, 255, 255),
+        alpha: 1.0,
+        underline: false,
+    };
+    let wrapped = fit_font_size(
+        *sizes.start(),
+        *sizes.end(),
+        area.width,
+        area.height,
+        0.0,
+        |size| std::iter::once(run(size)),
+    );
+    let longest_line = run(wrapped).bounds(f32::INFINITY).width;
+    if longest_line <= area.width {
+        return wrapped;
+    }
+    let unwrapped = (wrapped * area.width / longest_line).floor();
+    if unwrapped >= wrapped * MIN_UNWRAPPED_RATIO && unwrapped >= *sizes.start() {
+        unwrapped
+    } else {
+        wrapped
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1033,13 +1069,7 @@ fn styled_body_runs<'a>(
         .or_else(|| slide.label.as_deref().filter(|_| theme.show_label));
     let (content, alpha) = match override_text {
         Some(text) => (text.content, text.alpha),
-        None => (
-            slide
-                .formatted_body
-                .as_deref()
-                .unwrap_or(slide.body.as_ref()),
-            1.0,
-        ),
+        None => (slide.display_body(), 1.0),
     };
 
     [

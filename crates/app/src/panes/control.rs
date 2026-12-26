@@ -86,7 +86,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .extend(notices(app))
         .extend(
             app.updater
-                .banner(app.output.is_some(), app.update_work_in_flight()),
+                .banner(app.is_presenting(), app.update_work_in_flight()),
         )
         .push(body)
         .push(ui::hrule(style::BORDER))
@@ -122,6 +122,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 )
                 .map(Message::AlertDialog),
         ),
+        Some(Modal::Foldback(dialog)) => Some(dialog.view(app).map(Message::FoldbackDialog)),
         None => None,
     };
 
@@ -268,6 +269,16 @@ fn notices(app: &App) -> Vec<Element<'_, Message>> {
                     &app.captions.disconnected_title,
                     Some(t().notice.disconnected_body),
                     Some(reload()),
+                    dismiss,
+                ),
+                Notice::FoldbackDisconnected(text) => {
+                    ui::banner(icon::UNPLUG, text, None, Some(reload()), dismiss)
+                }
+                Notice::FoldbackDisplaced => ui::banner(
+                    icon::CIRCLE_ALERT,
+                    t().foldback.displaced,
+                    None,
+                    None,
                     dismiss,
                 ),
                 Notice::Taken(title) => ui::banner(

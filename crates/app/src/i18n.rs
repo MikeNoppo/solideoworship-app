@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use std::{env, fs};
 
 use sdw_core::bible::ReferenceError;
+use sdw_core::foldback::TimerMode;
 use sdw_core::settings::{CanvasFormat, FontWeight, SettingsError};
 use sdw_core::slide::ContentKind;
 use sdw_core::theme::{ReferenceFormat, ReferencePosition, TextAlign};
@@ -435,6 +436,15 @@ pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
 
     filled.push_str(rest);
     filled
+}
+
+impl Label for TimerMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Countdown => t().foldback.countdown,
+            Self::Stopwatch => t().foldback.stopwatch,
+        }
+    }
 }
 
 impl Label for TransitionMode {

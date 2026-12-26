@@ -2,10 +2,9 @@ use iced::widget::{Column, button, column, container, row, space};
 use iced::{Center, Element, Fill, Padding};
 use sdw_core::OutputState;
 
-use crate::display::Display;
 use crate::i18n::{Label, t};
 use crate::message::{Menu, Message};
-use crate::panes::COMPACT_BELOW;
+use crate::panes::{COMPACT_BELOW, screen_option};
 use crate::popover::{Align, popover};
 use crate::style::{self, Tone};
 use crate::ui::{self, action, hint, hint_with_key, icon_button, label};
@@ -13,6 +12,7 @@ use crate::{App, icon, logo};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let name = app.schedule_name();
+    let compact = app.control_width < COMPACT_BELOW;
 
     let switcher = popover(
         button(
@@ -34,26 +34,26 @@ pub fn view(app: &App) -> Element<'_, Message> {
     );
 
     let unsaved = app.schedule.is_dirty().then(|| {
-        container(
-            row![
-                ui::dot(6.0, style::TEXT_2),
-                label(
-                    if app.schedule.is_recovered() {
-                        t().schedule.recovered
-                    } else {
-                        t().schedule.unsaved
-                    },
-                    11.0,
-                    style::MEDIUM,
-                    style::TEXT_2,
-                ),
-            ]
-            .spacing(6)
-            .align_y(Center),
+        let caption = if app.schedule.is_recovered() {
+            t().schedule.recovered
+        } else {
+            t().schedule.unsaved
+        };
+        let pill = container(
+            row![ui::dot(6.0, style::TEXT_2)]
+                .push((!compact).then(|| label(caption, 11.0, style::MEDIUM, style::TEXT_2)))
+                .spacing(6)
+                .align_y(Center),
         )
         .padding([0, 8])
         .center_y(22)
-        .style(style::boxed(None, style::BORDER_STRONG, 11.0))
+        .style(style::boxed(None, style::BORDER_STRONG, 11.0));
+
+        if compact {
+            hint(pill, caption)
+        } else {
+            pill.into()
+        }
     });
 
     let files = row![
@@ -124,33 +124,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     );
 
     let alerts_active = app.alerts.is_active();
-    let alerts_button = hint(
-        button(
-            row![icon::view(
-                icon::INFO,
-                16.0,
-                if alerts_active {
-                    style::LIVE
-                } else {
-                    style::TEXT_2
-                },
-            )]
-            .push(alerts_active.then(|| ui::dot(6.0, style::LIVE)))
-            .spacing(5)
-            .height(Fill)
-            .align_y(Center),
-        )
-        .height(32)
-        .padding([0, if alerts_active { 10 } else { 8 }])
-        .on_press(Message::AlertsRequested)
-        .style(style::pressable(
-            if alerts_active {
-                Tone::Selected
-            } else {
-                Tone::Ghost
-            },
-            8.0,
-        )),
+    let alerts_button = indicator_button(
+        icon::INFO,
+        alerts_active,
+        Message::AlertsRequested,
         t().alert.title,
     );
     let stop_alert = alerts_active.then(|| {
@@ -159,6 +136,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
             t().alert.stop,
         )
     });
+
+    let foldback = indicator_button(
+        icon::MIC_VOCAL,
+        app.foldback.window.is_some(),
+        Message::FoldbackRequested,
+        t().foldback.title,
+    );
 
     let report = hint(
         icon_button(
@@ -170,21 +154,25 @@ pub fn view(app: &App) -> Element<'_, Message> {
         t().report.title,
     );
 
+    let tools = row![alerts_button]
+        .push(stop_alert)
+        .push(foldback)
+        .push(settings)
+        .push(report)
+        .spacing(2);
+
     container(
         row![logo::mark(&logo::SMALL, 23.0), ui::vrule(20.0), switcher,]
             .push(unsaved)
             .push(files)
             .push(ui::vrule(20.0))
-            .push(alerts_button)
-            .push(stop_alert)
-            .push(settings)
-            .push(report)
+            .push(tools)
             .push(space::horizontal())
             .push(picker)
             .push(output)
             .push(ui::vrule(20.0))
             .push(output_modes(app))
-            .spacing(10)
+            .spacing(if compact { 6 } else { 10 })
             .align_y(Center),
     )
     .height(54)
@@ -197,6 +185,35 @@ pub fn view(app: &App) -> Element<'_, Message> {
     .center_y(54)
     .width(Fill)
     .into()
+}
+
+fn indicator_button<'a>(
+    glyph: &'static str,
+    active: bool,
+    on_press: Message,
+    caption: &'a str,
+) -> Element<'a, Message> {
+    hint(
+        button(
+            row![icon::view(
+                glyph,
+                16.0,
+                if active { style::LIVE } else { style::TEXT_2 },
+            )]
+            .push(active.then(|| ui::dot(6.0, style::LIVE)))
+            .spacing(5)
+            .height(Fill)
+            .align_y(Center),
+        )
+        .height(32)
+        .padding([0, if active { 10 } else { 8 }])
+        .on_press(on_press)
+        .style(style::pressable(
+            if active { Tone::Selected } else { Tone::Ghost },
+            8.0,
+        )),
+        caption,
+    )
 }
 
 fn output_modes(app: &App) -> Element<'_, Message> {
@@ -266,8 +283,11 @@ fn picker(app: &App) -> Element<'_, Message> {
         (Some(display), _) => row![
             icon::view(icon::MONITOR, 14.0, style::TEXT_2),
             label(&display.name, 13.0, style::MEDIUM, style::TEXT),
-            label(&display.resolution, 12.0, style::INTER, style::TEXT_3),
-        ],
+        ]
+        .push(
+            (app.control_width >= COMPACT_BELOW)
+                .then(|| label(&display.resolution, 12.0, style::INTER, style::TEXT_3)),
+        ),
         (None, Some(screen)) => row![
             icon::view(icon::MONITOR_OFF, 14.0, style::TEXT_3),
             label(screen, 13.0, style::MEDIUM, style::TEXT_3),
@@ -319,7 +339,12 @@ fn screens_menu(app: &App) -> Element<'_, Message> {
         .displays
         .iter()
         .fold(Column::new().spacing(2), |list, display| {
-            list.push(screen(display, app.selected == Some(display.id)))
+            list.push(screen_option(
+                display,
+                &display.detail,
+                app.selected == Some(display.id),
+                Some(Message::DisplaySelected(display.id)),
+            ))
         });
 
     let screens: Element<'_, Message> = if app.displays.is_empty() {
@@ -366,58 +391,6 @@ fn screens_menu(app: &App) -> Element<'_, Message> {
     .width(320)
     .padding(6)
     .style(style::menu)
-    .into()
-}
-
-fn screen(display: &Display, is_selected: bool) -> Element<'_, Message> {
-    let glyph = if display.is_builtin {
-        icon::LAPTOP
-    } else {
-        icon::MONITOR
-    };
-
-    button(
-        row![
-            icon::view(
-                glyph,
-                16.0,
-                if is_selected {
-                    style::TEXT
-                } else {
-                    style::TEXT_2
-                }
-            ),
-            column![
-                label(
-                    &display.name,
-                    13.0,
-                    if is_selected {
-                        style::SEMIBOLD
-                    } else {
-                        style::MEDIUM
-                    },
-                    style::TEXT,
-                ),
-                label(&display.detail, 12.0, style::INTER, style::TEXT_3),
-            ]
-            .spacing(2)
-            .width(Fill),
-        ]
-        .push(is_selected.then(|| icon::view(icon::CHECK, 14.0, style::TEXT)))
-        .spacing(10)
-        .align_y(Center),
-    )
-    .width(Fill)
-    .padding([8, 10])
-    .on_press(Message::DisplaySelected(display.id))
-    .style(style::pressable(
-        if is_selected {
-            Tone::Selected
-        } else {
-            Tone::Row
-        },
-        6.0,
-    ))
     .into()
 }
 

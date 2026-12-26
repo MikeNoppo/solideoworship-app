@@ -86,6 +86,30 @@ pub fn action<'a, M: 'a>(
         .style(style::pressable(tone, 8.0))
 }
 
+pub fn chip<'a, M: Clone + 'a>(caption: &'a str, selected: bool, on_press: M) -> Element<'a, M> {
+    button(label(
+        caption,
+        12.0,
+        if selected {
+            style::SEMIBOLD
+        } else {
+            style::MEDIUM
+        },
+        if selected { style::TEXT } else { style::TEXT_2 },
+    ))
+    .padding([5, 10])
+    .on_press(on_press)
+    .style(style::pressable(
+        if selected {
+            Tone::Selected
+        } else {
+            Tone::Secondary
+        },
+        6.0,
+    ))
+    .into()
+}
+
 pub fn icon_button<'a, M: 'a>(
     glyph: &'static str,
     color: Color,

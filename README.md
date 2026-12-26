@@ -27,6 +27,7 @@ SolideoWorship keeps a familiar EasyWorship-style workflow while keeping **runti
 ## Features
 
 - **Dual-window output:** Operator control window on your laptop and fullscreen projector output from one shared state, with resizable Schedule, Preview, Live, and Library panes.
+- **Stage display:** Optional third fullscreen window for musicians and speakers with the current lyrics, clock, countdown or stopwatch, and messages from the operator.
 - **Song library & visual editor:** Fast full-text search, section-based lyrics (`[Verse 1]`, `[Chorus]`), custom labels/shortcuts, visual slide canvas with box/text formatting, undo/redo, and lyrics reflow.
 - **Bible lookup:** Import UTF-8 Zefania XML translations and search passages (`Yoh 3:16-18`, `Mzm 23`) without splitting verses mid-slide.
 - **Media library & backgrounds:** Import images, video, and audio (deduplicated on disk) to play as schedule items or assign as per-item and theme slide backgrounds.
@@ -56,7 +57,7 @@ Linux needs a working Wayland/X11 session, Vulkan/OpenGL drivers, audio, and `xd
 
 Official NSIS, MSI, AppImage and writable macOS bundle installations check GitHub Releases at startup. Use **Check for updates** to check again. Updates preserve the installed package format and CPU architecture. A beta can upgrade to a later beta or stable release; stable installations receive stable updates.
 
-Select **Download update**, close the projector output, then select **Install and restart**. The app verifies the Ed25519 release signature and package checksum, prompts you to save an edited schedule, and reopens the saved schedule after updating. System-wide Windows installations can request administrator approval. A failed preflight leaves the installed version in place; AppImage and macOS bundle replacement also restores the previous files if the installed version fails its probe.
+Select **Download update**, close the projector output and stage display, then select **Install and restart**. The app verifies the Ed25519 release signature and package checksum, prompts you to save an edited schedule, and reopens the saved schedule after updating. System-wide Windows installations can request administrator approval. A failed preflight leaves the installed version in place; AppImage and macOS bundle replacement also restores the previous files if the installed version fails its probe.
 
 For `.deb` and Arch packages, install the newer package with `apt` or `pacman`. No APT/Pacman repository or AUR publishing is configured yet. If an AppImage or macOS bundle is in a folder you cannot write, install the new package manually into a writable location.
 

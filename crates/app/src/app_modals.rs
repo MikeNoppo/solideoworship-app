@@ -162,7 +162,7 @@ impl App {
                 self.update(Message::BibleManager(bible_manager::Message::Close))
             }
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Dismiss)),
-            Some(Modal::Alerts(_)) => {
+            Some(Modal::Alerts(_) | Modal::Foldback(_)) => {
                 self.modal = None;
                 Task::none()
             }
@@ -176,7 +176,7 @@ impl App {
             Some(Modal::Theme(_)) => self.update(Message::Theme(theme_dialog::Message::Save)),
             Some(Modal::Unsaved(_)) => self.update(Message::Unsaved(UnsavedChoice::Save)),
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Submit)),
-            Some(Modal::Bibles(_) | Modal::Alerts(_)) => Task::none(),
+            Some(Modal::Bibles(_) | Modal::Alerts(_) | Modal::Foldback(_)) => Task::none(),
             None => self.update(Message::ScheduleSaveRequested),
         }
     }
@@ -210,6 +210,7 @@ impl App {
         match result {
             Ok(mut settings) => {
                 settings.general.ui_scale = self.settings.general.ui_scale;
+                settings.foldback.clone_from(&self.settings.foldback);
                 let task = self.apply_settings(*settings);
                 let settings = &self.settings;
                 if ticket == self.modal_ticket {
@@ -281,14 +282,26 @@ impl App {
         }
     }
 
-    pub(crate) fn save_ui_scale(&self, scale: u16) -> Task<Message> {
+    pub(crate) fn save_ui_scale(&mut self, scale: u16) -> Task<Message> {
+        self.update_settings(
+            move |settings| settings.general.ui_scale = scale,
+            Message::UiScaleSaved,
+        )
+    }
+
+    pub(crate) fn update_settings(
+        &mut self,
+        edit: impl Fn(&mut Settings) + Send + 'static,
+        on_saved: fn(Outcome<()>) -> Message,
+    ) -> Task<Message> {
+        edit(&mut self.settings);
         self.store.run(
             move |library| {
                 let mut settings = library.settings()?;
-                settings.general.ui_scale = scale;
+                edit(&mut settings);
                 library.save_settings(&settings)
             },
-            Message::UiScaleSaved,
+            on_saved,
         )
     }
 
