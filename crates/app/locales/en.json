@@ -503,7 +503,11 @@
     "no_hits_body": "No verse in {bible} has all of these words. If you meant a reference, check the book name, for example Yoh 3:16.",
     "hits_hint": "Click a verse to open it. Enter opens the top result.",
     "hits_truncated": "Only the top results are shown. Add another word to narrow the search.",
-    "back_to_hits": "Back to results"
+    "back_to_hits": "Back to results",
+    "add_parallel": "Show as second translation",
+    "remove_parallel": "Remove second translation",
+    "numbering_differs": "{bible} and {parallel} number this chapter differently. Check that the texts match.",
+    "parallel_missing": "This passage isn't in {parallel}. Only {bible} will be shown."
   },
   "bible_manager": {
     "copyright_note": "Bibles aren't bundled with the app because of their publishers' copyright. Import a Zefania XML file you own, UTF-8 encoded.",
@@ -556,7 +560,11 @@
     "shadows": "Shadows under dialogs and menus",
     "shadows_hint": "Turn off if the app feels slow on this computer.",
     "sample_from": "Sample from {title}",
-    "text_heading": "TEXT"
+    "text_heading": "TEXT",
+    "sample_parallel_translation": "Second",
+    "sample_parallel_1": "This is the same sample verse in a second translation.",
+    "sample_parallel_2": "Both translations count towards the character limit.",
+    "sample_parallel_3": "Verses with the same number stay on the same slide."
   },
   "errors": {
     "not_found": "Not found in the library.",
@@ -699,7 +707,10 @@
     "invalid_transitions": "Enter transition durations from 100 to 2000 ms in steps of 50.",
     "demo_hint": "Try a Preview button to change the sample slide or toggle Black, Clear or Logo. This demo stays inside Settings.",
     "demo_playing": "Playing sample transition…",
-    "demo_idle": "Ready for a sample transition"
+    "demo_idle": "Ready for a sample transition",
+    "parallel_layout": "TWO TRANSLATIONS",
+    "parallel_stacked": "Stacked",
+    "parallel_side_by_side": "Side by side"
   },
   "report": {
     "title": "Report an issue",

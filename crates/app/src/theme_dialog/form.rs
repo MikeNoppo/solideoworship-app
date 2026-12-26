@@ -543,6 +543,15 @@ impl ThemeDialog {
                     ),
                 ]
                 .spacing(8),
+                column![
+                    ui::eyebrow(t().settings.parallel_layout),
+                    self.segmented(
+                        [ParallelLayout::Stacked, ParallelLayout::SideBySide],
+                        self.draft.styles.scripture.parallel_layout,
+                        Message::ParallelLayout,
+                    ),
+                ]
+                .spacing(8),
                 ui::hrule(style::BORDER),
                 self.toggle(
                     t().settings.one_verse,

@@ -1,5 +1,7 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU8;
+use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
@@ -326,7 +328,7 @@ impl Reference {
 
         if book.has_single_chapter() && !cursor.at(CHAPTER_SEPARATORS) {
             let end = if cursor.eat(DASHES) {
-                cursor.number()?.ok_or_else(|| cursor.trailing())?
+                cursor.required(ReferenceError::MissingVerse)?
             } else {
                 chapter
             };
@@ -342,27 +344,24 @@ impl Reference {
         let mut end_chapter = chapter;
 
         let verses = if cursor.eat(DASHES) {
-            end_chapter = cursor.number()?.ok_or_else(|| match cursor.trailing() {
-                ReferenceError::MissingVerse => ReferenceError::MissingChapter,
-                error => error,
-            })?;
+            end_chapter = cursor.required(ReferenceError::MissingChapter)?;
 
             if cursor.eat(CHAPTER_SEPARATORS) {
-                Some((1, cursor.number()?.ok_or_else(|| cursor.trailing())?))
+                Some((1, cursor.required(ReferenceError::MissingVerse)?))
             } else {
                 None
             }
         } else if cursor.eat(CHAPTER_SEPARATORS) {
-            let start = cursor.number()?.ok_or_else(|| cursor.trailing())?;
+            let start = cursor.required(ReferenceError::MissingVerse)?;
             let mut end = if cursor.eat(DASHES) {
-                cursor.number()?.ok_or_else(|| cursor.trailing())?
+                cursor.required(ReferenceError::MissingVerse)?
             } else {
                 start
             };
 
             if cursor.eat(CHAPTER_SEPARATORS) {
                 end_chapter = end;
-                end = cursor.number()?.ok_or_else(|| cursor.trailing())?;
+                end = cursor.required(ReferenceError::MissingVerse)?;
             }
 
             Some((start, end))
@@ -389,6 +388,14 @@ impl Reference {
         self.end_chapter
     }
 
+    pub fn chapters(&self) -> RangeInclusive<u16> {
+        self.chapter..=self.end_chapter
+    }
+
+    pub fn spans_chapters(&self) -> bool {
+        self.chapter != self.end_chapter
+    }
+
     pub fn verses(&self) -> Option<(u16, u16)> {
         self.verses
     }
@@ -411,8 +418,8 @@ impl fmt::Display for Reference {
         write!(f, "{} {}", self.book.name(), self.chapter)?;
 
         match self.verses {
-            None if self.chapter != self.end_chapter => write!(f, "-{}", self.end_chapter),
-            Some((start, end)) if self.chapter != self.end_chapter => {
+            None if self.spans_chapters() => write!(f, "-{}", self.end_chapter),
+            Some((start, end)) if self.spans_chapters() => {
                 write!(f, ":{start}-{}:{end}", self.end_chapter)
             }
             Some((start, end)) if start == end => write!(f, ":{start}"),
@@ -468,6 +475,14 @@ impl Cursor<'_> {
         Ok(Some(number))
     }
 
+    fn required(&mut self, missing: ReferenceError) -> Result<u16, ReferenceError> {
+        match self.number()? {
+            Some(number) => Ok(number),
+            None if self.0.trim().is_empty() => Err(missing),
+            None => Err(self.trailing()),
+        }
+    }
+
     fn at(&self, separators: &[char]) -> bool {
         self.0.trim_start().starts_with(separators)
     }
@@ -483,10 +498,7 @@ impl Cursor<'_> {
     }
 
     fn trailing(&self) -> ReferenceError {
-        match self.0.trim() {
-            "" => ReferenceError::MissingVerse,
-            rest => ReferenceError::Trailing(rest.into()),
-        }
+        ReferenceError::Trailing(self.0.trim().into())
     }
 }
 
@@ -508,6 +520,29 @@ pub struct Passage {
     reference: Reference,
     translation: Box<str>,
     verses: Box<[Verse]>,
+    parallel: Option<Parallel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parallel {
+    translation: Box<str>,
+    verses: Box<[Verse]>,
+}
+
+impl Parallel {
+    pub fn translation(&self) -> &str {
+        &self.translation
+    }
+
+    pub fn verses(&self) -> &[Verse] {
+        &self.verses
+    }
+}
+
+fn is_ascending(verses: &[Verse]) -> bool {
+    verses
+        .windows(2)
+        .all(|pair| pair[0].position() < pair[1].position())
 }
 
 impl Passage {
@@ -516,13 +551,10 @@ impl Passage {
         let (end_chapter, last) = verses.last()?.position();
 
         let numbered = verses.iter().all(|verse| verse.number > 0);
-        let ascending = verses
-            .windows(2)
-            .all(|pair| pair[0].position() < pair[1].position());
         let inside =
             reference.contains((chapter, first)) && reference.contains((end_chapter, last));
 
-        if !numbered || !ascending || !inside {
+        if !numbered || !is_ascending(&verses) || !inside {
             return None;
         }
 
@@ -537,7 +569,54 @@ impl Passage {
             reference,
             translation: translation.trim().into(),
             verses: verses.into_boxed_slice(),
+            parallel: None,
         })
+    }
+
+    pub fn with_parallel(mut self, translation: &str, mut verses: Vec<Verse>) -> Self {
+        let chapters = self.reference.chapters();
+        verses.retain(|verse| verse.number > 0 && chapters.contains(&verse.chapter));
+
+        self.parallel = (!verses.is_empty() && is_ascending(&verses)).then(|| Parallel {
+            translation: translation.trim().into(),
+            verses: verses.into_boxed_slice(),
+        });
+        self
+    }
+
+    pub fn parallel(&self) -> Option<&Parallel> {
+        self.parallel.as_ref()
+    }
+
+    pub fn parallel_verses(&self, index: usize) -> &[Verse] {
+        let (Some(parallel), Some(verse)) = (&self.parallel, self.verses.get(index)) else {
+            return &[];
+        };
+        let in_chapter = |other: &&Verse| other.chapter == verse.chapter;
+        let previous = index
+            .checked_sub(1)
+            .and_then(|index| self.verses.get(index))
+            .filter(in_chapter);
+        let next = self.verses.get(index + 1).filter(in_chapter);
+
+        let start = previous.map_or((verse.chapter, 0), |_| verse.position());
+        let end = next.map_or((verse.chapter, u16::MAX), Verse::position);
+        let before = |position| {
+            parallel
+                .verses
+                .partition_point(|other| other.position() < position)
+        };
+
+        &parallel.verses[before(start)..before(end)]
+    }
+
+    pub fn translations(&self) -> Cow<'_, str> {
+        match &self.parallel {
+            Some(parallel) => {
+                Cow::Owned(format!("{} / {}", self.translation, parallel.translation))
+            }
+            None => Cow::Borrowed(&self.translation),
+        }
     }
 
     pub fn reference(&self) -> &Reference {
@@ -928,6 +1007,83 @@ mod tests {
                 Passage::new(Reference::parse(input).unwrap(), "TB", positions(verses)).unwrap();
 
             assert_eq!(passage.reference().to_string(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn parallel_verses_follow_the_verse_that_covers_them() {
+        let passage = Passage::new(
+            Reference::parse("Kej 1:29-2:2").unwrap(),
+            "TB",
+            positions(&[(1, 29), (1, 31), (2, 1), (2, 2)]),
+        )
+        .unwrap()
+        .with_parallel(
+            " NIV ",
+            positions(&[(1, 29), (1, 30), (1, 31), (1, 32), (2, 2), (2, 3), (3, 1)]),
+        );
+        let covered = |index| {
+            passage
+                .parallel_verses(index)
+                .iter()
+                .map(Verse::position)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(passage.translations(), "TB / NIV");
+        assert_eq!(covered(0), [(1, 29), (1, 30)]);
+        assert_eq!(covered(1), [(1, 31), (1, 32)]);
+        assert_eq!(covered(2), []);
+        assert_eq!(covered(3), [(2, 2), (2, 3)]);
+    }
+
+    #[test]
+    fn parallel_verses_never_leave_their_chapter() {
+        let passage = Passage::new(
+            Reference::parse("Mzm 3-6").unwrap(),
+            "TB",
+            positions(&[(3, 8), (4, 2), (6, 1)]),
+        )
+        .unwrap()
+        .with_parallel(
+            "NIV",
+            positions(&[(3, 8), (4, 1), (4, 2), (4, 3), (5, 1), (6, 1), (6, 2)]),
+        );
+        let covered: Vec<Vec<_>> = (0..4)
+            .map(|index| {
+                passage
+                    .parallel_verses(index)
+                    .iter()
+                    .map(Verse::position)
+                    .collect()
+            })
+            .collect();
+
+        assert_eq!(
+            covered,
+            [
+                vec![(3, 8)],
+                vec![(4, 1), (4, 2), (4, 3)],
+                vec![(6, 1), (6, 2)],
+                vec![],
+            ]
+        );
+    }
+
+    #[test]
+    fn unusable_parallel_verses_leave_a_single_translation() {
+        let passage = Passage::new(
+            Reference::parse("Kej 1:1").unwrap(),
+            "TB",
+            positions(&[(1, 1)]),
+        )
+        .unwrap();
+
+        for verses in [&[][..], &[(2, 1)][..], &[(1, 0)][..], &[(1, 2), (1, 1)][..]] {
+            let passage = passage.clone().with_parallel("NIV", positions(verses));
+
+            assert!(passage.parallel().is_none(), "{verses:?}");
+            assert_eq!(passage.translations(), "TB");
         }
     }
 

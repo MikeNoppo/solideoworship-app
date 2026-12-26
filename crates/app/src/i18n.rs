@@ -8,7 +8,7 @@ use sdw_core::bible::ReferenceError;
 use sdw_core::foldback::TimerMode;
 use sdw_core::settings::{CanvasFormat, FontWeight, SettingsError};
 use sdw_core::slide::ContentKind;
-use sdw_core::theme::{ReferenceFormat, ReferencePosition, TextAlign};
+use sdw_core::theme::{ParallelLayout, ReferenceFormat, ReferencePosition, TextAlign};
 use sdw_core::{MediaKind, OutputState};
 use sdw_library::Error;
 use sdw_library::schedule_file::ScheduleFileError;
@@ -195,6 +195,15 @@ impl Label for ReferenceFormat {
         match self {
             Self::Parentheses => t().settings.reference_parentheses,
             Self::MiddleDot => t().settings.reference_middle_dot,
+        }
+    }
+}
+
+impl Label for ParallelLayout {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Stacked => t().settings.parallel_stacked,
+            Self::SideBySide => t().settings.parallel_side_by_side,
         }
     }
 }

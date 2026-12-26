@@ -686,6 +686,7 @@ struct ScriptureStyleDto {
     reference_position: Option<String>,
     reference_format: Option<String>,
     one_verse_per_slide: Option<bool>,
+    parallel_layout: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -764,6 +765,9 @@ impl From<&Styles> for StylesDto {
                     reference_format_name(styles.scripture.reference_format).to_owned(),
                 ),
                 one_verse_per_slide: Some(styles.scripture.one_verse_per_slide),
+                parallel_layout: Some(
+                    parallel_layout_name(styles.scripture.parallel_layout).to_owned(),
+                ),
             },
         }
     }
@@ -825,6 +829,12 @@ impl StylesDto {
                     .scripture
                     .one_verse_per_slide
                     .unwrap_or(defaults.scripture.one_verse_per_slide),
+                parallel_layout: self
+                    .scripture
+                    .parallel_layout
+                    .as_deref()
+                    .and_then(parallel_layout_from_name)
+                    .unwrap_or(defaults.scripture.parallel_layout),
             },
             media: defaults.media,
             presentation: defaults.presentation,
@@ -993,6 +1003,21 @@ fn reference_position_from_name(name: &str) -> Option<sdw_core::ReferencePositio
     match name {
         "bottom" => Some(sdw_core::ReferencePosition::Bottom),
         "top" => Some(sdw_core::ReferencePosition::Top),
+        _ => None,
+    }
+}
+
+fn parallel_layout_name(layout: sdw_core::ParallelLayout) -> &'static str {
+    match layout {
+        sdw_core::ParallelLayout::Stacked => "stacked",
+        sdw_core::ParallelLayout::SideBySide => "side_by_side",
+    }
+}
+
+fn parallel_layout_from_name(name: &str) -> Option<sdw_core::ParallelLayout> {
+    match name {
+        "stacked" => Some(sdw_core::ParallelLayout::Stacked),
+        "side_by_side" => Some(sdw_core::ParallelLayout::SideBySide),
         _ => None,
     }
 }
@@ -1439,7 +1464,7 @@ mod tests {
     #[test]
     fn phase3_logo_reference_and_readability_settings_round_trip_and_fallback() {
         use sdw_core::transition::{TransitionMode, TransitionSpec};
-        use sdw_core::{ReferenceFormat, ReferencePosition};
+        use sdw_core::{ParallelLayout, ReferenceFormat, ReferencePosition};
 
         let mut library = Library::open_in_memory().unwrap();
         let mut saved = sdw_core::Settings::default();
@@ -1453,6 +1478,7 @@ mod tests {
         saved.styles.scripture.theme.text_scrim = true;
         saved.styles.scripture.reference_position = ReferencePosition::Top;
         saved.styles.scripture.reference_format = ReferenceFormat::MiddleDot;
+        saved.styles.scripture.parallel_layout = ParallelLayout::SideBySide;
 
         library.save_settings(&saved).unwrap();
         assert_eq!(library.settings().unwrap(), saved);
@@ -1460,7 +1486,7 @@ mod tests {
         store_raw_setting(
             &library,
             SETTINGS_KEY,
-            r#"{"output":{"logo_background":"bad"},"styles":{"scripture":{"reference_position":"left","reference_format":"slash"}},"transitions":{"logo":{"mode":"fade","duration_ms":333}}}"#,
+            r#"{"output":{"logo_background":"bad"},"styles":{"scripture":{"reference_position":"left","reference_format":"slash","parallel_layout":"diagonal"}},"transitions":{"logo":{"mode":"fade","duration_ms":333}}}"#,
         );
         let recovered = library.settings().unwrap();
         assert_eq!(
@@ -1474,6 +1500,10 @@ mod tests {
         assert_eq!(
             recovered.styles.scripture.reference_format,
             ReferenceFormat::Parentheses
+        );
+        assert_eq!(
+            recovered.styles.scripture.parallel_layout,
+            ParallelLayout::Stacked
         );
         assert_eq!(recovered.transitions.logo, TransitionSpec::default());
         assert!(recovered.general.telemetry);

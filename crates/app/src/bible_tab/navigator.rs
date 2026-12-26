@@ -1,6 +1,6 @@
 use iced::widget::{Column, Row, Space, button, column, container, row};
 use iced::{Element, Fill, FillPortion};
-use sdw_core::bible::{Book, Reference};
+use sdw_core::bible::Book;
 
 use super::{BibleTab, Message};
 use crate::i18n::t;
@@ -17,11 +17,10 @@ pub(super) fn view(tab: &BibleTab, control_width: f32) -> Element<'_, Message> {
     };
     let active_book = tab.active_book();
     let active_chapter = tab.active_chapter();
-    let selection = tab.reference.as_ref().ok();
 
     let books = books_column(tab, active_book);
-    let chapters = chapters_column(tab, active_book, active_chapter, selection);
-    let verses = verses_column(tab, active_book, active_chapter, selection);
+    let chapters = chapters_column(tab, active_book, active_chapter);
+    let verses = verses_column(tab, active_book, active_chapter);
 
     container(
         row![
@@ -80,12 +79,12 @@ fn books_column(tab: &BibleTab, active_book: Option<Book>) -> Element<'_, Messag
     .into()
 }
 
-fn chapters_column<'a>(
-    tab: &'a BibleTab,
+fn chapters_column(
+    tab: &BibleTab,
     active_book: Option<Book>,
     active_chapter: Option<u16>,
-    selection: Option<&Reference>,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
+    let selection = tab.reference.as_ref().ok();
     let header = container(ui::eyebrow(t().bible.chapters_heading)).padding([6, 8]);
     let chapters = active_book.map_or(&[][..], |book| tab.chapters_for(book));
 
@@ -101,9 +100,7 @@ fn chapters_column<'a>(
                 let mut cells = Row::new().spacing(2);
                 for &(chapter, _) in pair {
                     let is_selected = match selection {
-                        Some(reference) => {
-                            (reference.chapter()..=reference.end_chapter()).contains(&chapter)
-                        }
+                        Some(reference) => reference.chapters().contains(&chapter),
                         None => active_chapter == Some(chapter),
                     };
                     cells = cells.push(number_cell(
@@ -130,12 +127,12 @@ fn chapters_column<'a>(
         .into()
 }
 
-fn verses_column<'a>(
-    tab: &'a BibleTab,
+fn verses_column(
+    tab: &BibleTab,
     active_book: Option<Book>,
     active_chapter: Option<u16>,
-    selection: Option<&Reference>,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
+    let selection = tab.reference.as_ref().ok();
     let header = container(ui::eyebrow(t().bible.verses_heading)).padding([6, 8]);
     let max_verse = active_book
         .zip(active_chapter)

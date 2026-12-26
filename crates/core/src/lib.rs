@@ -29,6 +29,6 @@ pub use presentation::{
 };
 pub use schedule::{ScheduleItem, ScheduledItem};
 pub use settings::Settings;
-pub use slide::{ContentKind, Slide, SlideBox, SlideDeck, SlideSection};
+pub use slide::{ContentKind, ParallelBody, Slide, SlideBox, SlideDeck, SlideSection};
 pub use song::{Song, SongSlide};
-pub use theme::{ReferenceFormat, ReferencePosition, SlideTheme, Styles};
+pub use theme::{ParallelLayout, ReferenceFormat, ReferencePosition, SlideTheme, Styles};
