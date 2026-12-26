@@ -84,6 +84,15 @@ pub enum Message {
     ManageRequested,
 }
 
+impl Message {
+    pub fn returns_to_input(&self) -> bool {
+        !matches!(
+            self,
+            Self::InputChanged(_) | Self::Submitted | Self::ManageRequested
+        )
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Action {
     None,
@@ -1399,6 +1408,27 @@ mod tests {
         assert_eq!(tab.update(Message::RangeExtended(-1)), Action::None);
         let _ = tab.update(Message::InputChanged("Yoh 4:10".into()));
         assert_eq!(tab.update(Message::RangeExtended(1)), Action::None);
+    }
+
+    #[test]
+    fn clicks_return_the_keyboard_to_the_input() {
+        for message in [
+            Message::HitSelected(0),
+            Message::BackToHits,
+            Message::RangeExtended(1),
+            Message::TextSearchRequested,
+            Message::VerseSelected(Some(16)),
+        ] {
+            assert!(message.returns_to_input(), "{message:?}");
+        }
+
+        for message in [
+            Message::InputChanged(String::new()),
+            Message::Submitted,
+            Message::ManageRequested,
+        ] {
+            assert!(!message.returns_to_input(), "{message:?}");
+        }
     }
 
     #[test]

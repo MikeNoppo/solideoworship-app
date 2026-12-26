@@ -1024,8 +1024,13 @@ impl App {
                     self.dismiss_menus();
                 }
 
+                let focus = if message.returns_to_input() {
+                    operation::focus(bible_tab::INPUT)
+                } else {
+                    Task::none()
+                };
                 let action = self.bible.update(message);
-                Task::batch([self.bible_action(action), self.load_bible_index()])
+                Task::batch([self.bible_action(action), self.load_bible_index(), focus])
             }
             Message::BiblesLoaded(result) => match result {
                 Ok(bibles) => {
