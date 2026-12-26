@@ -33,6 +33,13 @@ pub struct VerseHit {
     pub text: Box<str>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParallelMatch {
+    Aligned,
+    NumberingDiffers,
+    Missing,
+}
+
 impl fmt::Display for BibleSummary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.title.eq_ignore_ascii_case(&self.abbreviation) {
@@ -153,16 +160,48 @@ impl Library {
     }
 
     pub fn passage(&self, bible: BibleId, reference: &Reference) -> Result<Passage, Error> {
-        let translation: String = self
-            .conn
+        let translation = self.abbreviation(bible)?;
+        let verses = self.verses(bible, reference)?;
+
+        Passage::new(reference.clone(), &translation, verses).ok_or(Error::NotFound)
+    }
+
+    pub fn passage_with_parallel(
+        &self,
+        bible: BibleId,
+        parallel: BibleId,
+        reference: &Reference,
+    ) -> Result<(Passage, ParallelMatch), Error> {
+        let passage = self.passage(bible, reference)?;
+        let translation = self.abbreviation(parallel)?;
+        let verses = self.verses(parallel, reference)?;
+        let passage = passage.with_parallel(&translation, verses);
+
+        let found = if passage.parallel().is_none() {
+            ParallelMatch::Missing
+        } else if self.last_verses(bible, passage.reference())?
+            != self.last_verses(parallel, passage.reference())?
+        {
+            ParallelMatch::NumberingDiffers
+        } else {
+            ParallelMatch::Aligned
+        };
+
+        Ok((passage, found))
+    }
+
+    fn abbreviation(&self, bible: BibleId) -> Result<String, Error> {
+        self.conn
             .query_row(
                 "SELECT abbreviation FROM bibles WHERE id = ?1",
                 [bible.0],
                 |row| row.get(0),
             )
             .optional()?
-            .ok_or(Error::NotFound)?;
+            .ok_or(Error::NotFound)
+    }
 
+    fn verses(&self, bible: BibleId, reference: &Reference) -> Result<Vec<Verse>, Error> {
         let ((chapter, start), (end_chapter, end)) = reference.bounds();
 
         let verses = self
@@ -200,7 +239,30 @@ impl Library {
             });
         }
 
-        Passage::new(reference.clone(), &translation, verses).ok_or(Error::NotFound)
+        Ok(verses)
+    }
+
+    fn last_verses(&self, bible: BibleId, reference: &Reference) -> Result<Vec<(u16, u16)>, Error> {
+        let verses = self
+            .conn
+            .prepare_cached(
+                "SELECT chapter, MAX(verse) FROM verses
+                 WHERE bible_id = ?1 AND book = ?2 AND chapter BETWEEN ?3 AND ?4
+                 GROUP BY chapter
+                 ORDER BY chapter",
+            )?
+            .query_map(
+                (
+                    bible.0,
+                    reference.book().number(),
+                    reference.chapter(),
+                    reference.end_chapter(),
+                ),
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<Result<_, _>>()?;
+
+        Ok(verses)
     }
 
     pub fn search_verses(
@@ -290,7 +352,7 @@ impl Library {
 mod tests {
     use sdw_core::bible::Reference;
 
-    use crate::{BibleId, Error, Library};
+    use crate::{BibleId, Error, Library, ParallelMatch};
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <!-- Synthetic Bible for tests -->
@@ -599,6 +661,47 @@ mod tests {
 
             assert_eq!(texts.join(" "), expected, "{input}");
             assert_eq!(passage.reference().to_string(), narrowed, "{input}");
+        }
+    }
+
+    fn import(library: &mut Library, abbreviation: &str, verses: &[u16]) -> BibleId {
+        let verses: String = verses
+            .iter()
+            .map(|verse| format!(r#"<VERS vnumber="{verse}">{abbreviation}{verse}</VERS>"#))
+            .collect();
+        let source = format!(
+            r#"<XMLBIBLE><BIBLEBOOK bnumber="19"><CHAPTER cnumber="3">{verses}</CHAPTER></BIBLEBOOK></XMLBIBLE>"#
+        );
+
+        library
+            .import_zefania(source.as_bytes(), abbreviation)
+            .unwrap()
+            .bible
+            .id
+    }
+
+    #[test]
+    fn second_translation_is_paired_and_checked_for_numbering() {
+        let mut library = Library::open_in_memory().unwrap();
+        let first = import(&mut library, "TB", &[1, 2, 3]);
+        let same = import(&mut library, "BIS", &[1, 2, 3]);
+        let shifted = import(&mut library, "NIV", &[1, 2]);
+        let other = import(&mut library, "KJV", &[3]);
+        let reference = Reference::parse("Mzm 3:1-2").unwrap();
+        let cases = [
+            (same, "TB / BIS", ParallelMatch::Aligned),
+            (shifted, "TB / NIV", ParallelMatch::NumberingDiffers),
+            (other, "TB", ParallelMatch::Missing),
+        ];
+
+        for (parallel, translations, expected) in cases {
+            let (passage, found) = library
+                .passage_with_parallel(first, parallel, &reference)
+                .unwrap();
+
+            assert_eq!(passage.translations(), translations);
+            assert_eq!(found, expected, "{translations}");
+            assert_eq!(passage.verses().len(), 2);
         }
     }
 

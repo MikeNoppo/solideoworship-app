@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
-pub use bible::{BibleBook, BibleId, BibleSummary, ImportReport, VerseHit};
+pub use bible::{BibleBook, BibleId, BibleSummary, ImportReport, ParallelMatch, VerseHit};
 pub use error::{Error, StorageError};
 pub use media::{
     MediaId, MediaSummary, NewMedia, cas_file_path, store_file_in_cas, thumb_file_path,
