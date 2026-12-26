@@ -17,11 +17,11 @@ pub(super) fn view(tab: &BibleTab, control_width: f32) -> Element<'_, Message> {
     };
     let active_book = tab.active_book();
     let active_chapter = tab.active_chapter();
-    let active_verses = tab.reference.as_ref().ok().and_then(Reference::verses);
+    let selection = tab.reference.as_ref().ok();
 
     let books = books_column(tab, active_book);
-    let chapters = chapters_column(tab, active_book, active_chapter);
-    let verses = verses_column(tab, active_book, active_chapter, active_verses);
+    let chapters = chapters_column(tab, active_book, active_chapter, selection);
+    let verses = verses_column(tab, active_book, active_chapter, selection);
 
     container(
         row![
@@ -80,11 +80,12 @@ fn books_column(tab: &BibleTab, active_book: Option<Book>) -> Element<'_, Messag
     .into()
 }
 
-fn chapters_column(
-    tab: &BibleTab,
+fn chapters_column<'a>(
+    tab: &'a BibleTab,
     active_book: Option<Book>,
     active_chapter: Option<u16>,
-) -> Element<'_, Message> {
+    selection: Option<&Reference>,
+) -> Element<'a, Message> {
     let header = container(ui::eyebrow(t().bible.chapters_heading)).padding([6, 8]);
     let chapters = active_book.map_or(&[][..], |book| tab.chapters_for(book));
 
@@ -99,7 +100,12 @@ fn chapters_column(
             .fold(Column::new().spacing(2), |rows, pair| {
                 let mut cells = Row::new().spacing(2);
                 for &(chapter, _) in pair {
-                    let is_selected = active_chapter == Some(chapter);
+                    let is_selected = match selection {
+                        Some(reference) => {
+                            (reference.chapter()..=reference.end_chapter()).contains(&chapter)
+                        }
+                        None => active_chapter == Some(chapter),
+                    };
                     cells = cells.push(number_cell(
                         chapter,
                         is_selected,
@@ -124,12 +130,12 @@ fn chapters_column(
         .into()
 }
 
-fn verses_column(
-    tab: &BibleTab,
+fn verses_column<'a>(
+    tab: &'a BibleTab,
     active_book: Option<Book>,
     active_chapter: Option<u16>,
-    active_verses: Option<(u16, u16)>,
-) -> Element<'_, Message> {
+    selection: Option<&Reference>,
+) -> Element<'a, Message> {
     let header = container(ui::eyebrow(t().bible.verses_heading)).padding([6, 8]);
     let max_verse = active_book
         .zip(active_chapter)
@@ -142,7 +148,8 @@ fn verses_column(
             .center(Fill)
             .into()
     } else {
-        let all_selected = tab.reference.is_ok() && active_verses.is_none();
+        let all_selected = selection.is_some_and(|reference| reference.verses().is_none());
+        let selected = selection.filter(|_| !all_selected).zip(active_chapter);
         let all_button = button(
             container(label(
                 t().bible.all_verses,
@@ -179,8 +186,8 @@ fn verses_column(
                 let row_end = (row_start + 2).min(max_verse);
                 let mut cells = Row::new().spacing(2);
                 for verse in row_start..=row_end {
-                    let is_selected =
-                        active_verses.is_some_and(|(start, end)| verse >= start && verse <= end);
+                    let is_selected = selected
+                        .is_some_and(|(reference, chapter)| reference.contains((chapter, verse)));
                     cells = cells.push(number_cell(
                         verse,
                         is_selected,
