@@ -3,12 +3,11 @@ use iced::{Center, Element, Fill, Padding};
 use sdw_core::bible::{Reference, ReferenceError};
 use sdw_library::VerseHit;
 
-use super::{Message, centered};
-use crate::i18n::{count, fill, t};
+use super::{Message, failed, nothing_found};
+use crate::i18n::{fill, t};
 use crate::icon;
-use crate::illustration::Illustration;
 use crate::style::{self, Tone};
-use crate::ui::{self, action, label};
+use crate::ui::{self, label};
 use crate::work::Outcome;
 
 pub const SEARCH_LIMIT: usize = 100;
@@ -16,12 +15,11 @@ pub const SEARCH_LIMIT: usize = 100;
 const MIN_LETTERS: usize = 3;
 const QUOTES: &[char] = &['"', '\u{201c}', '\u{201d}'];
 
+#[derive(Default)]
 pub(super) struct Search {
     pub query: Box<str>,
     pub is_pending: bool,
-    pub open_when_found: bool,
     pub hits: Vec<Hit>,
-    pub total: Box<str>,
     is_truncated: bool,
     no_hits_title: Box<str>,
     no_hits_body: Box<str>,
@@ -56,20 +54,11 @@ pub(super) fn text_query<'a>(
 
 impl Search {
     pub fn new(query: &str, previous: Option<Self>) -> Self {
-        let (hits, total, is_truncated) = previous
-            .map(|previous| (previous.hits, previous.total, previous.is_truncated))
-            .unwrap_or_default();
-
         Self {
             query: query.into(),
             is_pending: true,
-            open_when_found: false,
-            hits,
-            total,
-            is_truncated,
-            no_hits_title: Box::default(),
-            no_hits_body: Box::default(),
             failed: None,
+            ..previous.unwrap_or_default()
         }
     }
 
@@ -98,12 +87,6 @@ impl Search {
             Err(error) => self.failed = Some(error),
         }
 
-        self.total = count(
-            self.hits.len(),
-            t().common.verses_one,
-            t().common.verses_other,
-        );
-
         if self.hits.is_empty() {
             self.no_hits_title =
                 fill(t().bible.no_hits_title, &[("query", &self.query)]).into_boxed_str();
@@ -113,11 +96,7 @@ impl Search {
 
     pub fn view(&self) -> Element<'_, Message> {
         if let Some(error) = &self.failed {
-            return centered(ui::empty_with(
-                ui::error_badge(icon::CIRCLE_ALERT),
-                t().bible.search_failed,
-                Some(error),
-            ));
+            return failed(t().bible.search_failed, error);
         }
 
         if self.hits.is_empty() {
@@ -128,21 +107,7 @@ impl Search {
             };
             let body = (!self.is_pending).then_some(&*self.no_hits_body);
 
-            return centered(ui::empty_state(
-                Illustration::Search.view(98.0, 62.0),
-                title,
-                body,
-                Some(
-                    action(
-                        Tone::Secondary,
-                        None,
-                        t().library.clear,
-                        None,
-                        Some(Message::InputChanged(String::new())),
-                    )
-                    .into(),
-                ),
-            ));
+            return nothing_found(title, body);
         }
 
         let rows = self

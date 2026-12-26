@@ -1027,7 +1027,10 @@ impl App {
                 self.handle_schedule_saved(id, revision, result)
             }
             Message::Bible(message) => {
-                if matches!(message, bible_tab::Message::BibleSelected(_)) {
+                if matches!(
+                    message,
+                    bible_tab::Message::BibleSelected(_) | bible_tab::Message::ParallelToggled(_)
+                ) {
                     self.dismiss_menus();
                 }
 
@@ -1060,13 +1063,10 @@ impl App {
                 }
                 Task::none()
             }
-            Message::PassageFound(bible, reference, result) => {
-                let action = self.bible.found_with_style(
-                    bible,
-                    &reference,
-                    result,
-                    &self.settings.styles.scripture,
-                );
+            Message::PassageFound(lookup, result) => {
+                let action =
+                    self.bible
+                        .found_with_style(&lookup, result, &self.settings.styles.scripture);
                 self.bible_action(action)
             }
             Message::VersesFound(bible, query, result) => {
@@ -1585,16 +1585,20 @@ impl App {
     fn bible_action(&mut self, action: bible_tab::Action) -> Task<Message> {
         match action {
             bible_tab::Action::None => Task::none(),
-            bible_tab::Action::Lookup(bible, reference) => {
-                let query = reference.clone();
+            bible_tab::Action::Lookup(lookup) => {
+                let query = lookup.clone();
 
                 self.store.run(
-                    move |library| match library.passage(bible, &query) {
-                        Ok(passage) => Ok(Some(passage)),
+                    move |library| match library.passage_with_parallel(
+                        query.bible,
+                        query.parallel,
+                        &query.reference,
+                    ) {
+                        Ok(found) => Ok(Some(found)),
                         Err(sdw_library::Error::NotFound) => Ok(None),
                         Err(error) => Err(error),
                     },
-                    move |result| Message::PassageFound(bible, reference, result),
+                    move |result| Message::PassageFound(lookup, result),
                 )
             }
             bible_tab::Action::Search(bible, query) => {
