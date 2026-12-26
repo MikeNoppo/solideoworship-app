@@ -7,8 +7,8 @@ use sdw_core::alert::{
 };
 use sdw_core::labels::{LabelRule, LabelSettings};
 use sdw_core::settings::{
-    CanvasFormat, FontSpec, FontWeight, GeneralSettings, MonitorPreference, OutputLayout,
-    OutputSettings, ScreenMargins,
+    CanvasFormat, FoldbackSettings, FontSpec, FontWeight, GeneralSettings, MonitorPreference,
+    OutputLayout, OutputSettings, ScreenMargins,
 };
 use sdw_core::theme::{Rgb, ScriptureStyle, SlideTheme, SongStyle, TextAlign};
 use sdw_core::transition::{TransitionMode, TransitionSettings, TransitionSpec};
@@ -113,6 +113,8 @@ struct SettingsDto {
     transitions: Option<TransitionsDto>,
     #[serde(deserialize_with = "optional_preference")]
     alerts: Option<AlertsDto>,
+    #[serde(deserialize_with = "optional_preference")]
+    foldback: Option<FoldbackDto>,
 }
 
 impl From<&Settings> for SettingsDto {
@@ -134,6 +136,9 @@ impl From<&Settings> for SettingsDto {
             labels: Some(LabelsDto::from(&settings.labels)),
             transitions: Some(TransitionsDto::from(settings.transitions)),
             alerts: Some(AlertsDto::from(&settings.alerts)),
+            foldback: Some(FoldbackDto {
+                monitor: settings.foldback.monitor.as_ref().map(MonitorDto::from),
+            }),
         }
     }
 }
@@ -179,6 +184,12 @@ impl SettingsDto {
             alerts: match self.alerts {
                 Some(dto) => dto.into_alerts(defaults.alerts),
                 None => defaults.alerts,
+            },
+            foldback: FoldbackSettings {
+                monitor: self
+                    .foldback
+                    .and_then(|foldback| foldback.monitor)
+                    .and_then(MonitorDto::into_monitor),
             },
         }
     }
@@ -524,6 +535,12 @@ struct OutputDto {
     monitor: Option<MonitorDto>,
     layout: LayoutDto,
     logo_background: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct FoldbackDto {
+    monitor: Option<MonitorDto>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -1463,6 +1480,41 @@ mod tests {
 
         store_raw_setting(&library, SETTINGS_KEY, r#"{"general":{"ui_scale":300}}"#);
         assert_eq!(library.settings().unwrap().general.ui_scale, 150);
+    }
+
+    #[test]
+    fn foldback_monitor_round_trips_and_falls_back_to_none() {
+        use sdw_core::settings::MonitorPreference;
+
+        let mut library = Library::open_in_memory().unwrap();
+        let mut saved = sdw_core::Settings::default();
+        saved.output.monitor = Some(MonitorPreference {
+            backend_name: "HDMI-1".into(),
+            friendly_name: "Projector".into(),
+            width: 1920,
+            height: 1080,
+        });
+        saved.foldback.monitor = Some(MonitorPreference {
+            backend_name: "DP-2".into(),
+            friendly_name: "Stage TV".into(),
+            width: 1280,
+            height: 720,
+        });
+        library.save_settings(&saved).unwrap();
+        let loaded = library.settings().unwrap();
+        assert_eq!(loaded.foldback, saved.foldback);
+        assert_eq!(loaded.output.monitor, saved.output.monitor);
+
+        for json in [
+            r#"{"general":{"advance_after_go_live":true}}"#,
+            r#"{"general":{"advance_after_go_live":true},"foldback":"broken"}"#,
+            r#"{"general":{"advance_after_go_live":true},"foldback":{"monitor":{"backend_name":"DP-2"}}}"#,
+        ] {
+            store_raw_setting(&library, SETTINGS_KEY, json);
+            let recovered = library.settings().unwrap();
+            assert_eq!(recovered.foldback.monitor, None);
+            assert!(recovered.general.advance_after_go_live);
+        }
     }
 
     #[test]

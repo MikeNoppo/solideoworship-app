@@ -16,6 +16,7 @@ pub struct Settings {
     pub labels: LabelSettings,
     pub transitions: TransitionSettings,
     pub alerts: AlertSettings,
+    pub foldback: FoldbackSettings,
 }
 
 impl Settings {
@@ -28,6 +29,7 @@ impl Settings {
         self.output.layout = self.output.layout.clamped();
         self.output.logo_background = self.output.logo_background.clamped();
         self.output.monitor = self.output.monitor.filter(MonitorPreference::is_valid);
+        self.foldback.monitor = self.foldback.monitor.filter(MonitorPreference::is_valid);
 
         if [&self.styles.song.theme, &self.styles.scripture.theme]
             .into_iter()
@@ -58,11 +60,10 @@ impl Settings {
         });
         let margins = self.output.layout.margins;
 
-        if self
-            .output
-            .monitor
-            .as_ref()
-            .is_some_and(|monitor| !monitor.is_valid())
+        if [&self.output.monitor, &self.foldback.monitor]
+            .into_iter()
+            .flatten()
+            .any(|monitor| !monitor.is_valid())
             || !self.output.logo_background.is_valid()
             || !valid_themes
             || !UI_SCALE.contains(&self.general.ui_scale)
@@ -179,6 +180,11 @@ impl Default for OutputSettings {
             logo_background: Rgb::from_rgb8(20, 20, 22),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FoldbackSettings {
+    pub monitor: Option<MonitorPreference>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
