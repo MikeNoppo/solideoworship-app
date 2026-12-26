@@ -81,6 +81,12 @@ pub struct Slide {
     pub media: Option<MediaRef>,
 }
 
+impl Slide {
+    pub fn display_body(&self) -> &str {
+        self.formatted_body.as_deref().unwrap_or(&self.body)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContentKind {
     Song,

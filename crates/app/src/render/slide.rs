@@ -590,10 +590,7 @@ pub(crate) fn resolved_box_text_style(
                     .header
                     .as_deref()
                     .or_else(|| slide.label.as_deref().filter(|_| theme.show_label));
-                let content = slide
-                    .formatted_body
-                    .as_deref()
-                    .unwrap_or(slide.body.as_ref());
+                let content = slide.display_body();
                 if content.trim().is_empty() && top.is_none() {
                     max_size
                 } else {
@@ -1033,13 +1030,7 @@ fn styled_body_runs<'a>(
         .or_else(|| slide.label.as_deref().filter(|_| theme.show_label));
     let (content, alpha) = match override_text {
         Some(text) => (text.content, text.alpha),
-        None => (
-            slide
-                .formatted_body
-                .as_deref()
-                .unwrap_or(slide.body.as_ref()),
-            1.0,
-        ),
+        None => (slide.display_body(), 1.0),
     };
 
     [
