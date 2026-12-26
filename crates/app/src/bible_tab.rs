@@ -42,7 +42,7 @@ pub struct BibleTab {
     looking: Box<str>,
     found: Option<Found>,
     missing: Option<Missing>,
-    add_when_found: bool,
+    submit_when_found: bool,
     added: bool,
 }
 
@@ -60,7 +60,6 @@ enum Missing {
 
 struct Found {
     passage: Passage,
-    chapters: Box<[(usize, Box<str>)]>,
     meta: Box<str>,
     long_note: Option<Box<str>>,
     parallel_note: Option<Box<str>>,
@@ -133,7 +132,7 @@ impl Default for BibleTab {
             looking: Box::default(),
             found: None,
             missing: None,
-            add_when_found: false,
+            submit_when_found: false,
             added: false,
         }
     }
@@ -284,13 +283,14 @@ impl BibleTab {
                 None => Action::None,
             },
             Message::Submitted if self.added => Action::None,
-            Message::Submitted if self.search.is_some() => match &mut self.search {
-                Some(search) if search.is_pending => {
-                    search.open_when_found = true;
-                    Action::None
+            Message::Submitted if self.search.is_some() => {
+                self.submit_when_found =
+                    self.search.as_ref().is_some_and(|search| search.is_pending);
+                if self.submit_when_found {
+                    return Action::None;
                 }
-                _ => self.update(Message::HitSelected(0)),
-            },
+                self.update(Message::HitSelected(0))
+            }
             Message::Submitted => match &self.found {
                 Some(found) => {
                     self.added = true;
@@ -299,7 +299,7 @@ impl BibleTab {
                     Action::Add(passage)
                 }
                 None => {
-                    self.add_when_found = self.reference.is_ok() && self.missing.is_none();
+                    self.submit_when_found = self.reference.is_ok() && self.missing.is_none();
                     Action::None
                 }
             },
@@ -330,7 +330,7 @@ impl BibleTab {
             Err(error) => Some(invalid(error, &input)),
         };
         self.input = input;
-        self.add_when_found = false;
+        self.submit_when_found = false;
         self.lookup()
     }
 
@@ -357,8 +357,8 @@ impl BibleTab {
 
         search.finish(result, &abbreviation);
 
-        if std::mem::take(&mut search.open_when_found) {
-            return self.update(Message::HitSelected(0));
+        if std::mem::take(&mut self.submit_when_found) {
+            return self.update(Message::Submitted);
         }
 
         Action::None
@@ -404,23 +404,22 @@ impl BibleTab {
 
     fn extended(&self, delta: i8) -> Option<Reference> {
         let reference = self.reference.as_ref().ok()?;
-        let (start, end) = reference.verses()?;
+        reference.verses()?;
+        let (first, last) = reference.bounds();
         let book = reference.book();
-        let first = (reference.chapter(), start);
-        let last = (reference.end_chapter(), end);
         let chapters = self.chapters_for(book);
 
         let next = if delta > 0 {
-            if end < self.max_verse_for(book, last.0).unwrap_or(u16::MAX) {
-                (last.0, end + 1)
+            if last.1 < self.max_verse_for(book, last.0).unwrap_or(u16::MAX) {
+                (last.0, last.1 + 1)
             } else {
                 let &(chapter, _) = chapters.iter().find(|&&(chapter, _)| chapter > last.0)?;
                 (chapter, 1)
             }
         } else if last <= first {
             return None;
-        } else if end > 1 {
-            (last.0, end - 1)
+        } else if last.1 > 1 {
+            (last.0, last.1 - 1)
         } else {
             let previous = chapters
                 .iter()
@@ -430,7 +429,7 @@ impl BibleTab {
             previous.unwrap_or(first).max(first)
         };
 
-        Reference::across(book, (first.0, next.0), Some((start, next.1))).ok()
+        Reference::across(book, (first.0, next.0), Some((first.1, next.1))).ok()
     }
 
     fn max_verse_for(&self, book: Book, chapter: u16) -> Option<u16> {
@@ -470,7 +469,6 @@ impl BibleTab {
                     slides: 0,
                     max_chars: 0,
                     one_verse_per_slide: false,
-                    chapters: chapter_starts(&passage),
                     passage,
                 });
                 self.set_style(style);
@@ -489,7 +487,7 @@ impl BibleTab {
             Err(error) => self.missing = Some(Missing::Failed(error)),
         }
 
-        if std::mem::take(&mut self.add_when_found) {
+        if std::mem::take(&mut self.submit_when_found) {
             return self.update(Message::Submitted);
         }
 
@@ -564,7 +562,15 @@ impl BibleTab {
             } else if search.hits.is_empty() {
                 fill(status.not_found, &bible)
             } else {
-                format!("{} · {}", search.total, status.hits_hint)
+                format!(
+                    "{} · {}",
+                    count(
+                        search.hits.len(),
+                        t().common.verses_one,
+                        t().common.verses_other
+                    ),
+                    status.hits_hint
+                )
             });
         }
 
@@ -724,26 +730,10 @@ impl BibleTab {
         } else {
             match (&self.found, &self.missing) {
                 (Some(found), _) => self.passage(found),
-                (None, Some(Missing::NotFound(body))) => centered(ui::empty_state(
-                    Illustration::Search.view(98.0, 62.0),
-                    t().bible.not_found_title,
-                    Some(body),
-                    Some(
-                        action(
-                            Tone::Secondary,
-                            None,
-                            t().library.clear,
-                            None,
-                            Some(Message::InputChanged(String::new())),
-                        )
-                        .into(),
-                    ),
-                )),
-                (None, Some(Missing::Failed(error))) => centered(ui::empty_with(
-                    ui::error_badge(icon::CIRCLE_ALERT),
-                    t().bible.lookup_failed,
-                    Some(error),
-                )),
+                (None, Some(Missing::NotFound(body))) => {
+                    nothing_found(t().bible.not_found_title, Some(body))
+                }
+                (None, Some(Missing::Failed(error))) => failed(t().bible.lookup_failed, error),
                 (None, None) => self.loading(),
             }
         };
@@ -860,16 +850,19 @@ impl BibleTab {
             .enumerate()
             .take(PREVIEW_LIMIT)
             .fold(Column::new(), |list, (index, verse)| {
-                let heading = found
-                    .chapters
-                    .iter()
-                    .find(|(start, _)| *start == index)
-                    .map(|(_, heading)| {
-                        column![
-                            ui::hrule(style::BORDER),
-                            container(ui::eyebrow(heading)).padding([6, 14]),
-                        ]
-                    });
+                let heading = starts_chapter(&found.passage, index).then(|| {
+                    column![
+                        ui::hrule(style::BORDER),
+                        container(
+                            row![
+                                ui::eyebrow(found.passage.reference().book().name()),
+                                ui::eyebrow(ui::number(verse.chapter.into())),
+                            ]
+                            .spacing(3)
+                        )
+                        .padding([6, 14]),
+                    ]
+                });
 
                 list.push(heading).push(ui::hrule(style::BORDER)).push(
                     container(found.passage.parallel_verses(index).iter().fold(
@@ -1001,25 +994,11 @@ fn verse_row(verse: &Verse, color: iced::Color) -> Element<'_, Message> {
     .into()
 }
 
-fn chapter_starts(passage: &Passage) -> Box<[(usize, Box<str>)]> {
-    let reference = passage.reference();
-
-    if reference.chapter() == reference.end_chapter() {
-        return Box::default();
-    }
-
+fn starts_chapter(passage: &Passage, index: usize) -> bool {
     let verses = passage.verses();
 
-    verses
-        .iter()
-        .enumerate()
-        .take(PREVIEW_LIMIT)
-        .filter(|&(index, verse)| index == 0 || verses[index - 1].chapter != verse.chapter)
-        .map(|(index, verse)| {
-            let heading = format!("{} {}", reference.book().name(), verse.chapter);
-            (index, heading.into_boxed_str())
-        })
-        .collect()
+    passage.reference().spans_chapters()
+        && (index == 0 || verses[index - 1].chapter != verses[index].chapter)
 }
 
 fn invalid(error: &ReferenceError, input: &str) -> Invalid {
@@ -1077,6 +1056,32 @@ fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
         })
         .center(Fill)
         .into()
+}
+
+fn nothing_found<'a>(title: &'a str, body: Option<&'a str>) -> Element<'a, Message> {
+    centered(ui::empty_state(
+        Illustration::Search.view(98.0, 62.0),
+        title,
+        body,
+        Some(
+            action(
+                Tone::Secondary,
+                None,
+                t().library.clear,
+                None,
+                Some(Message::InputChanged(String::new())),
+            )
+            .into(),
+        ),
+    ))
+}
+
+fn failed<'a>(title: &'a str, error: &'a str) -> Element<'a, Message> {
+    centered(ui::empty_with(
+        ui::error_badge(icon::CIRCLE_ALERT),
+        title,
+        Some(error),
+    ))
 }
 
 #[cfg(test)]
@@ -1563,9 +1568,10 @@ mod tests {
             &sdw_core::Styles::default().scripture,
         );
 
+        let passage = &tab.found.as_ref().unwrap().passage;
         assert_eq!(
-            *tab.found.as_ref().unwrap().chapters,
-            [(0, "Kejadian 1".into()), (2, "Kejadian 2".into())]
+            [0, 1, 2].map(|index| super::starts_chapter(passage, index)),
+            [true, false, true]
         );
     }
 
