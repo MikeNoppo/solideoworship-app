@@ -314,6 +314,7 @@ impl Editor {
                         .into(),
                 )
             }
+            Target::Element(_) => None,
         }
     }
 }

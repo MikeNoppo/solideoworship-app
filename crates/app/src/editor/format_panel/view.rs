@@ -394,11 +394,11 @@ impl Editor {
         let msg = Message::Format;
 
         let default_font = match target {
-            Target::Body => &theme.body_font,
+            Target::Body | Target::Element(_) => &theme.body_font,
             Target::Footer => &theme.footer_font,
         };
         let default_color = match target {
-            Target::Body => theme.body,
+            Target::Body | Target::Element(_) => theme.body,
             Target::Footer => theme.footer,
         };
 
@@ -907,6 +907,11 @@ impl Editor {
         let is_in_front = match target {
             Target::Body => !self.format.footer_on_top,
             Target::Footer => self.format.footer_on_top,
+            Target::Element(id) => self
+                .slides
+                .get(self.selected)
+                .and_then(|s| s.elements.last().map(|el| el.id() == id))
+                .unwrap_or(false),
         };
         let can_back = !busy && is_in_front;
         let can_front = !busy && !is_in_front;
