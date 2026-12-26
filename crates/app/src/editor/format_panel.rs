@@ -347,14 +347,14 @@ impl FormatState {
 
 pub(super) fn box_format_mut(format: &mut SlideFormat, target: Target) -> &mut BoxFormat {
     match target {
-        Target::Body => &mut format.body,
+        Target::Body | Target::Element(_) => &mut format.body,
         Target::Footer => &mut format.footer,
     }
 }
 
 pub(super) fn box_format(format: &SlideFormat, target: Target) -> &BoxFormat {
     match target {
-        Target::Body => &format.body,
+        Target::Body | Target::Element(_) => &format.body,
         Target::Footer => &format.footer,
     }
 }
@@ -392,7 +392,7 @@ pub(super) fn align_box_on_canvas(
             rect.height,
         ),
         CanvasAlign::FitSafe => match target {
-            Target::Body => SlideBox::from_theme_body(theme),
+            Target::Body | Target::Element(_) => SlideBox::from_theme_body(theme),
             Target::Footer => SlideBox::from_theme_footer(theme),
         },
         CanvasAlign::FullWidth => SlideBox::new(0.0, rect.y, 1.0, rect.height),
@@ -413,6 +413,10 @@ impl Editor {
             Target::Footer => current
                 .and_then(|s| s.footer_box)
                 .unwrap_or_else(|| SlideBox::from_theme_footer(theme)),
+            Target::Element(id) => current
+                .and_then(|s| s.elements.iter().find(|el| el.id() == id))
+                .map(|el| el.bounds())
+                .unwrap_or_else(|| SlideBox::from_theme_body(theme)),
         }
     }
 
@@ -421,7 +425,7 @@ impl Editor {
         let rect = self.active_box_rect(theme, target);
         let fmt = box_format(&self.format, target);
         let (default_size, default_lh, default_color) = match target {
-            Target::Body => (theme.body_size, theme.line_height, theme.body),
+            Target::Body | Target::Element(_) => (theme.body_size, theme.line_height, theme.body),
             Target::Footer => (theme.footer_size, 1.3, theme.footer),
         };
         self.format_ui.sync_from(

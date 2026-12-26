@@ -25,15 +25,15 @@ impl Editor {
         let target = self.format_target();
         let theme = self.style.theme.clone();
         let size_range = match target {
-            Target::Body => &BODY_SIZE,
+            Target::Body | Target::Element(_) => &BODY_SIZE,
             Target::Footer => &FOOTER_SIZE,
         };
         let default_size = match target {
-            Target::Body => theme.body_size,
+            Target::Body | Target::Element(_) => theme.body_size,
             Target::Footer => theme.footer_size,
         };
         let default_lh = match target {
-            Target::Body => theme.line_height,
+            Target::Body | Target::Element(_) => theme.line_height,
             Target::Footer => 1.3,
         };
 
@@ -279,7 +279,7 @@ impl Editor {
             }
             FormatMessage::ToggleBold => {
                 let default_weight = match target {
-                    Target::Body => theme.body_font.weight,
+                    Target::Body | Target::Element(_) => theme.body_font.weight,
                     Target::Footer => theme.footer_font.weight,
                 };
                 self.commit_format_discrete(|fmt| {
@@ -436,6 +436,7 @@ impl Editor {
                     | (Target::Footer, OrderAction::Back | OrderAction::Backward) => false,
                     (Target::Footer, OrderAction::Front | OrderAction::Forward)
                     | (Target::Body, OrderAction::Back | OrderAction::Backward) => true,
+                    (Target::Element(_), _) => return,
                 };
                 if self.format.footer_on_top != footer_on_top {
                     self.push_history();
@@ -588,6 +589,11 @@ impl Editor {
             match target {
                 Target::Body => slide.body_box = Some(rect.clamped()),
                 Target::Footer => slide.footer_box = Some(rect.clamped()),
+                Target::Element(id) => {
+                    if let Some(el) = slide.elements.iter_mut().find(|el| el.id() == id) {
+                        el.set_bounds(rect);
+                    }
+                }
             }
             self.customized = true;
             self.notice = None;

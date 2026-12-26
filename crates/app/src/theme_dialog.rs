@@ -114,7 +114,7 @@ impl Category {
 
     fn for_kind(kind: ContentKind) -> Self {
         match kind {
-            ContentKind::Song | ContentKind::Media => Self::Song,
+            ContentKind::Song | ContentKind::Media | ContentKind::Presentation => Self::Song,
             ContentKind::Scripture => Self::Scripture,
         }
     }
@@ -317,15 +317,19 @@ impl ThemeDialog {
         let (song, scripture) = match current {
             Some(item @ ScheduleItem::Song(_)) => (item.clone(), sample_passage()),
             Some(item @ ScheduleItem::Passage(_)) => (sample_song(), item.clone()),
-            Some(ScheduleItem::Media(_)) | None => (sample_song(), sample_passage()),
+            Some(ScheduleItem::Media(_) | ScheduleItem::Presentation(_)) | None => {
+                (sample_song(), sample_passage())
+            }
         };
         let kind = match current.map(ScheduleItem::kind) {
             Some(ContentKind::Scripture) => ContentKind::Scripture,
-            Some(ContentKind::Song | ContentKind::Media) | None => ContentKind::Song,
+            Some(ContentKind::Song | ContentKind::Media | ContentKind::Presentation) | None => {
+                ContentKind::Song
+            }
         };
         let deck = match kind {
             ContentKind::Scripture => &scripture,
-            ContentKind::Song | ContentKind::Media => &song,
+            ContentKind::Song | ContentKind::Media | ContentKind::Presentation => &song,
         }
         .compile(&settings.styles);
 
@@ -761,6 +765,7 @@ impl ThemeDialog {
             ContentKind::Song => &mut self.draft.styles.song.theme,
             ContentKind::Scripture => &mut self.draft.styles.scripture.theme,
             ContentKind::Media => &mut self.draft.styles.media,
+            ContentKind::Presentation => &mut self.draft.styles.presentation,
         }
     }
 
@@ -783,7 +788,7 @@ impl ThemeDialog {
         self.preview_settings = self.draft.clone().clamped();
         let sample = match self.kind {
             ContentKind::Scripture => &self.scripture,
-            ContentKind::Song | ContentKind::Media => &self.song,
+            ContentKind::Song | ContentKind::Media | ContentKind::Presentation => &self.song,
         };
 
         self.deck = sample.compile(&self.preview_settings.styles);
@@ -812,7 +817,7 @@ impl ThemeDialog {
             line_height: format!("{:.2}", theme.line_height).into_boxed_str(),
             margin: pixels(theme.margin),
             limit: match self.kind {
-                ContentKind::Song | ContentKind::Media => self
+                ContentKind::Song | ContentKind::Media | ContentKind::Presentation => self
                     .draft
                     .styles
                     .song
@@ -829,7 +834,7 @@ impl ThemeDialog {
 
 fn kind_index(kind: ContentKind) -> usize {
     match kind {
-        ContentKind::Song | ContentKind::Media => 0,
+        ContentKind::Song | ContentKind::Media | ContentKind::Presentation => 0,
         ContentKind::Scripture => 1,
     }
 }

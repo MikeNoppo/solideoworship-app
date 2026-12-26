@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use crate::format::SlideFormat;
 use crate::media::{BackgroundMedia, MediaRef};
-use crate::theme::{CANVAS_WIDTH, SlideTheme};
+use crate::presentation::SlideElement;
+use crate::theme::{CANVAS_WIDTH, Rgb, SlideTheme};
 
 pub const MIN_BOX_SIZE: f32 = 0.08;
 
@@ -79,6 +80,8 @@ pub struct Slide {
     pub formatted_body: Option<Box<str>>,
     pub formatted_footer: Option<Box<str>>,
     pub media: Option<MediaRef>,
+    pub elements: Option<Arc<[SlideElement]>>,
+    pub background_color: Option<Rgb>,
 }
 
 impl Slide {
@@ -92,6 +95,7 @@ pub enum ContentKind {
     Song,
     Scripture,
     Media,
+    Presentation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

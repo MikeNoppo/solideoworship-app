@@ -25,6 +25,11 @@ const SNAP_GUIDE_COLOR: Color = Color::from_rgba8(0xFA, 0xCC, 0x15, 0.55);
 pub enum Target {
     Body,
     Footer,
+    #[expect(
+        dead_code,
+        reason = "constructed when EditorTarget::Presentation is implemented"
+    )]
+    Element(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +234,7 @@ impl<'a, Message> SlideCanvas<'a, Message> {
         match target {
             Target::Body => self.body_locked,
             Target::Footer => self.footer_locked,
+            Target::Element(_) => false,
         }
     }
 
@@ -236,6 +242,7 @@ impl<'a, Message> SlideCanvas<'a, Message> {
         match target {
             Target::Body => Some(self.body_rect),
             Target::Footer => self.footer_rect,
+            Target::Element(_) => None,
         }
     }
 
@@ -782,7 +789,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for SlideCanvas<'_, Messag
         let active = self.selected.unwrap_or(Target::Body);
         let inactive = match active {
             Target::Body => Target::Footer,
-            Target::Footer => Target::Body,
+            Target::Footer | Target::Element(_) => Target::Body,
         };
         self.draw_box_chrome(renderer, state, origin, inactive, false);
         self.draw_box_chrome(renderer, state, origin, active, true);
