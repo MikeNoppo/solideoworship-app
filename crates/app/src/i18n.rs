@@ -329,6 +329,7 @@ impl Localize for Error {
                 &[("position", position), ("message", message)],
             ),
             Self::Encoding => errors.encoding.into(),
+            Self::PassageTooLong { limit } => fill(errors.passage_too_long, &[("limit", limit)]),
             Self::Storage(error) => fill(errors.storage, &[("error", error)]),
             Self::Io(error) => fill(errors.io, &[("error", error)]),
         }

@@ -539,6 +539,7 @@
     "empty_bible": "Tidak ada ayat yang bisa dibaca dari file ini.",
     "broken_xml": "File Alkitab rusak di posisi byte {position}: {message}",
     "encoding": "File Alkitab harus berenkoding UTF-8. Simpan ulang file sebagai UTF-8 lalu coba lagi.",
+    "passage_too_long": "Perikop ini lebih dari {limit} ayat. Pilih rentang yang lebih pendek.",
     "storage": "Gagal mengakses database library: {error}",
     "io": "Gagal mengakses file: {error}",
     "schedule_io": "File susunan acara tidak bisa diakses: {error}",

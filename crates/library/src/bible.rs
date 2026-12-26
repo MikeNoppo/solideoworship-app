@@ -7,6 +7,8 @@ use sdw_core::bible::{Book, Passage, Reference, Verse};
 use crate::zefania::ZefaniaReader;
 use crate::{Error, Library};
 
+pub const PASSAGE_LIMIT: usize = 500;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BibleId(i64);
 
@@ -147,32 +149,42 @@ impl Library {
             .optional()?
             .ok_or(Error::NotFound)?;
 
-        let (start, end) = reference.verses().unwrap_or((1, u16::MAX));
+        let ((chapter, start), (end_chapter, end)) = reference.bounds();
 
         let verses = self
             .conn
             .prepare_cached(
-                "SELECT verse, text FROM verses
-                 WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse BETWEEN ?4 AND ?5
-                 ORDER BY verse",
+                "SELECT chapter, verse, text FROM verses
+                 WHERE bible_id = ?1 AND book = ?2
+                   AND (chapter, verse) >= (?3, ?4) AND (chapter, verse) <= (?5, ?6)
+                 ORDER BY chapter, verse
+                 LIMIT ?7",
             )?
             .query_map(
                 (
                     bible.0,
                     reference.book().number(),
-                    reference.chapter(),
+                    chapter,
                     start,
+                    end_chapter,
                     end,
+                    PASSAGE_LIMIT as i64 + 1,
                 ),
                 |row| {
                     Ok(Verse {
-                        chapter: reference.chapter(),
-                        number: row.get(0)?,
-                        text: row.get::<_, String>(1)?.into_boxed_str(),
+                        chapter: row.get(0)?,
+                        number: row.get(1)?,
+                        text: row.get::<_, String>(2)?.into_boxed_str(),
                     })
                 },
             )?
             .collect::<Result<Vec<_>, _>>()?;
+
+        if verses.len() > PASSAGE_LIMIT {
+            return Err(Error::PassageTooLong {
+                limit: PASSAGE_LIMIT,
+            });
+        }
 
         Passage::new(reference.clone(), &translation, verses).ok_or(Error::NotFound)
     }
@@ -491,6 +503,59 @@ mod tests {
 
         assert_eq!(passage.reference().to_string(), "Yohanes 3:16-20");
         assert_eq!(passage.translation(), "TST");
+    }
+
+    fn with_chapters(sizes: &[u16]) -> (Library, BibleId) {
+        let chapters: String = (1..)
+            .zip(sizes)
+            .map(|(chapter, &size)| {
+                let verses: String = (1..=size)
+                    .map(|verse| format!(r#"<VERS vnumber="{verse}">{chapter}:{verse}</VERS>"#))
+                    .collect();
+                format!(r#"<CHAPTER cnumber="{chapter}">{verses}</CHAPTER>"#)
+            })
+            .collect();
+        let source =
+            format!(r#"<XMLBIBLE><BIBLEBOOK bnumber="1">{chapters}</BIBLEBOOK></XMLBIBLE>"#);
+        let mut library = Library::open_in_memory().unwrap();
+        let report = library.import_zefania(source.as_bytes(), "TST").unwrap();
+
+        (library, report.bible.id)
+    }
+
+    #[test]
+    fn range_across_chapters_is_fetched_in_reading_order() {
+        let (library, bible) = with_chapters(&[4, 2, 5]);
+        let cases = [
+            ("Kej 1:3-3:1", "1:3 1:4 2:1 2:2 3:1", "Kejadian 1:3-3:1"),
+            ("Kej 1-2", "1:1 1:2 1:3 1:4 2:1 2:2", "Kejadian 1-2"),
+            ("Kej 2:2-9:9", "2:2 3:1 3:2 3:3 3:4 3:5", "Kejadian 2:2-3:5"),
+        ];
+
+        for (input, expected, narrowed) in cases {
+            let passage = library
+                .passage(bible, &Reference::parse(input).unwrap())
+                .unwrap();
+            let texts: Vec<&str> = passage.verses().iter().map(|verse| &*verse.text).collect();
+
+            assert_eq!(texts.join(" "), expected, "{input}");
+            assert_eq!(passage.reference().to_string(), narrowed, "{input}");
+        }
+    }
+
+    #[test]
+    fn passage_longer_than_the_limit_is_rejected() {
+        let limit = super::PASSAGE_LIMIT as u16;
+        let (library, bible) = with_chapters(&[limit, 1]);
+
+        assert_eq!(
+            numbers(&library, bible, "Kej 1").len(),
+            super::PASSAGE_LIMIT
+        );
+        assert!(matches!(
+            library.passage(bible, &Reference::parse("Kej 1-2").unwrap()),
+            Err(Error::PassageTooLong { limit: 500 })
+        ));
     }
 
     #[test]

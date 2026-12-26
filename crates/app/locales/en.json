@@ -539,6 +539,7 @@
     "empty_bible": "No verses could be read from this file.",
     "broken_xml": "The Bible file is broken at byte {position}: {message}",
     "encoding": "The Bible file must be UTF-8 encoded. Save the file again as UTF-8 and retry.",
+    "passage_too_long": "This passage has more than {limit} verses. Choose a shorter range.",
     "storage": "Could not access the library database: {error}",
     "io": "Could not access the file: {error}",
     "schedule_io": "Could not access the schedule file: {error}",
