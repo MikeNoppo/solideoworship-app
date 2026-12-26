@@ -578,18 +578,25 @@ impl Passage {
     }
 
     pub fn parallel_verses(&self, index: usize) -> &[Verse] {
-        let Some(parallel) = &self.parallel else {
+        let (Some(parallel), Some(verse)) = (&self.parallel, self.verses.get(index)) else {
             return &[];
         };
-        let boundary = |index: usize| match self.verses.get(index) {
-            _ if index == 0 => 0,
-            Some(verse) => parallel
+        let in_chapter = |other: &&Verse| other.chapter == verse.chapter;
+        let previous = index
+            .checked_sub(1)
+            .and_then(|index| self.verses.get(index))
+            .filter(in_chapter);
+        let next = self.verses.get(index + 1).filter(in_chapter);
+
+        let start = previous.map_or((verse.chapter, 0), |_| verse.position());
+        let end = next.map_or((verse.chapter, u16::MAX), Verse::position);
+        let before = |position| {
+            parallel
                 .verses
-                .partition_point(|other| other.position() < verse.position()),
-            None => parallel.verses.len(),
+                .partition_point(|other| other.position() < position)
         };
 
-        &parallel.verses[boundary(index)..boundary(index + 1)]
+        &parallel.verses[before(start)..before(end)]
     }
 
     pub fn translations(&self) -> Cow<'_, str> {
@@ -1017,6 +1024,39 @@ mod tests {
         assert_eq!(covered(1), [(1, 31), (1, 32)]);
         assert_eq!(covered(2), []);
         assert_eq!(covered(3), [(2, 2), (2, 3)]);
+    }
+
+    #[test]
+    fn parallel_verses_never_leave_their_chapter() {
+        let passage = Passage::new(
+            Reference::parse("Mzm 3-6").unwrap(),
+            "TB",
+            positions(&[(3, 8), (4, 2), (6, 1)]),
+        )
+        .unwrap()
+        .with_parallel(
+            "NIV",
+            positions(&[(3, 8), (4, 1), (4, 2), (4, 3), (5, 1), (6, 1), (6, 2)]),
+        );
+        let covered: Vec<Vec<_>> = (0..4)
+            .map(|index| {
+                passage
+                    .parallel_verses(index)
+                    .iter()
+                    .map(Verse::position)
+                    .collect()
+            })
+            .collect();
+
+        assert_eq!(
+            covered,
+            [
+                vec![(3, 8)],
+                vec![(4, 1), (4, 2), (4, 3)],
+                vec![(6, 1), (6, 2)],
+                vec![],
+            ]
+        );
     }
 
     #[test]
