@@ -4,7 +4,7 @@ This file provides guidance to coding agents (Codex, Claude Code, and others) wh
 
 ## Project
 
-`solideoworship-app` — a worship presenter application (EasyWorship-style) built with [iced](https://iced.rs) 0.14 on Rust edition 2024. The operator drives slides from a control window on the laptop; the congregation sees them on a projector via a second, fullscreen output window.
+`solideoworship-app` — a worship presenter application (EasyWorship-style) built with [iced](https://iced.rs) 0.14 on Rust edition 2024. The operator drives slides from a control window on the laptop; the congregation sees them on a projector via a second, fullscreen output window, and an optional third window serves as a stage display.
 
 Locked scope decisions: MVP covers **songs/lyrics, Bible verses, and imported media** (images, video, and audio played as schedule items or used as slide backgrounds); **macOS and Windows are equal targets**; no import of existing EasyWorship/OpenLP libraries yet; **runtime performance and memory efficiency are the stated priority**.
 
@@ -53,9 +53,19 @@ Bibles are imported from Zefania XML by a streaming `quick-xml` reader (`zefania
 
 Schema changes are appended to `MIGRATIONS` in `migrate.rs` and tracked with `PRAGMA user_version`. Never edit a migration that has shipped — testers keep their databases between milestones.
 
-### Two windows, one state
+### Three windows, one state
 
-The app is an `iced::daemon`, not an `iced::application`, because it drives two windows. `view(&self, window::Id)` dispatches on `WindowRole` looked up in `App::roles`; both windows render from the same state, so the projector can never drift out of sync with the operator's preview.
+The app is an `iced::daemon`, not an `iced::application`, because it drives up to three long-lived windows: the control window, one fullscreen output window for the projector, and one fullscreen stage display for musicians and speakers (a splash window also exists while the app loads). `App` keeps their ids in `control`, `output`, `foldback.window`, and `splash`, and `view(&self, window::Id)` compares the id against the others before falling back to the control view. All windows render from the same state, so the projector can never drift out of sync with the operator's Live pane.
+
+Only one output window can exist at a time. `App::selected` and `OutputSettings::monitor` each hold a single screen, `open_output` does nothing while an output is open, and `select_display` moves an open output by closing it and reopening it after `WindowClosed`. All connected screens are listed, but mirroring the projector to several screens is not implemented.
+
+The stage display is called `foldback` in code (`app_foldback.rs`, `foldback_dialog.rs`, `render/foldback.rs`) because `stage` already means the slide canvas there. The UI calls it "Stage display".
+
+- It shows the current slide's text, the section, the clock, a countdown or stopwatch, and an operator message, in a fixed high-contrast layout that ignores the slide's own colours, sizes, and media. It keeps the lyrics while the projector is on Black, Clear, or Logo and names that mode instead.
+- The projector wins a shared screen: a screen the open output uses cannot be picked for the stage, and opening or moving the output onto the stage screen closes the stage display with a notice. Losing one of the two screens never closes the other window. `Escape` closes only the stage display when pressed there (`Message::EscapePressed` carries the window).
+- "On air", the LIVE badge, and media playback depend on `output` only. `App::is_presenting` covers both windows and blocks update installation.
+- iced rebuilds and redraws every window after each message, including every video frame. The font size that fills the screen is therefore searched in `App::fit_foldback`, and only when the slide, message, or window size changes, never in `view`.
+- The clock and timer text is formatted by `Message::FoldbackTick`: every second while the timer runs and the stage window or its dialog is open, every five seconds while only the clock is visible, otherwise not at all. `FoldbackTimer` in `sdw-core` takes the current `Instant` as an argument. `chrono` (feature `clock` only) is there because std cannot read the local time.
 
 ### Unifying slide abstraction
 
