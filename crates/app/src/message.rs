@@ -2,12 +2,12 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
 use iced::window;
-use sdw_core::bible::{Passage, Reference};
+use sdw_core::bible::Passage;
 use sdw_core::slide::ContentKind;
 use sdw_core::{MediaKind, OutputState, Presentation, ScheduledItem, Settings, Song};
 use sdw_library::{
-    BibleBook, BibleId, BibleSummary, ImportReport, MediaId, MediaSummary, SongId, SongSummary,
-    VerseHit,
+    BibleBook, BibleId, BibleSummary, ImportReport, MediaId, MediaSummary, ParallelMatch, SongId,
+    SongSummary, VerseHit,
 };
 use sdw_media::ImageCacheKey;
 
@@ -255,7 +255,7 @@ pub enum Message {
     Bible(bible_tab::Message),
     BiblesLoaded(Outcome<Vec<BibleSummary>>),
     BibleIndexLoaded(BibleId, Outcome<Vec<BibleBook>>),
-    PassageFound(BibleId, Reference, Outcome<Option<Passage>>),
+    PassageFound(bible_tab::Lookup, Outcome<Option<(Passage, ParallelMatch)>>),
     VersesFound(BibleId, Box<str>, Outcome<Vec<VerseHit>>),
     BibleManagerRequested,
     BibleManager(bible_manager::Message),

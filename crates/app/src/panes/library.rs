@@ -195,6 +195,7 @@ fn songs_sidebar(app: &App, enabled: bool) -> Element<'_, Message> {
 
 fn scripture_sidebar(app: &App, enabled: bool) -> Element<'_, Message> {
     let selected = app.bible.selected();
+    let parallel = app.bible.parallel();
     let bibles = app.bible.bibles();
 
     let list: Element<'_, Message> = if !enabled || bibles.is_empty() {
@@ -209,29 +210,66 @@ fn scripture_sidebar(app: &App, enabled: bool) -> Element<'_, Message> {
     } else {
         let rows = bibles.iter().fold(Column::new().spacing(2), |list, bible| {
             let is_selected = selected.is_some_and(|selected| selected.id == bible.id);
-
-            list.push(
-                button(
-                    row![
-                        label(&bible.abbreviation, 12.0, style::SEMIBOLD, style::TEXT).width(48),
-                        label(&bible.title, 12.0, style::INTER, style::TEXT_2).width(Fill),
-                    ]
-                    .push(is_selected.then(|| icon::view(icon::CHECK, 13.0, style::TEXT)))
-                    .spacing(8)
-                    .align_y(Center),
-                )
-                .width(Fill)
-                .padding([7, 8])
-                .on_press(Message::Bible(bible_tab::Message::BibleSelected(bible.id)))
-                .style(style::pressable(
-                    if is_selected {
-                        Tone::Selected
+            let is_parallel = parallel.is_some_and(|parallel| parallel.id == bible.id);
+            let toggle = (!is_selected).then(|| {
+                ui::hint(
+                    button(
+                        container(label(
+                            ui::number(2),
+                            11.0,
+                            style::SEMIBOLD,
+                            if is_parallel {
+                                style::TEXT
+                            } else {
+                                style::TEXT_3
+                            },
+                        ))
+                        .center(Fill),
+                    )
+                    .width(26)
+                    .height(26)
+                    .padding(0)
+                    .on_press(Message::Bible(bible_tab::Message::ParallelToggled(
+                        bible.id,
+                    )))
+                    .style(style::pressable(
+                        if is_parallel {
+                            Tone::Selected
+                        } else {
+                            Tone::Outline
+                        },
+                        6.0,
+                    )),
+                    if is_parallel {
+                        t().bible.remove_parallel
                     } else {
-                        Tone::Row
+                        t().bible.add_parallel
                     },
-                    6.0,
-                )),
+                )
+            });
+
+            let choose = button(
+                row![
+                    label(&bible.abbreviation, 12.0, style::SEMIBOLD, style::TEXT).width(48),
+                    label(&bible.title, 12.0, style::INTER, style::TEXT_2).width(Fill),
+                ]
+                .push(is_selected.then(|| icon::view(icon::CHECK, 13.0, style::TEXT)))
+                .spacing(8)
+                .align_y(Center),
             )
+            .width(Fill)
+            .padding([7, 8])
+            .on_press(Message::Bible(bible_tab::Message::BibleSelected(bible.id)))
+            .style(style::pressable(
+                if is_selected {
+                    Tone::Selected
+                } else {
+                    Tone::Row
+                },
+                6.0,
+            ));
+
+            list.push(row![choose].push(toggle).spacing(4).align_y(Center))
         });
 
         ui::scroll(rows).into()

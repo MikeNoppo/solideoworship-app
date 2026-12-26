@@ -53,7 +53,7 @@ use iced::{Element, Subscription, Task, Theme, event, window};
 use sdw_app::update::Restart;
 use sdw_core::theme::SlideTheme;
 use sdw_core::{MediaKind, OutputState, Presentation, ScheduleItem, Settings, Song};
-use sdw_library::{MediaId, MediaSummary, SongId, SongSummary};
+use sdw_library::{MediaId, MediaSummary, ParallelMatch, SongId, SongSummary};
 
 use crate::alerts::{AlertDialog, AlertRuntime};
 use crate::app_foldback::Foldback;
@@ -1020,7 +1020,10 @@ impl App {
                 self.handle_schedule_saved(id, revision, result)
             }
             Message::Bible(message) => {
-                if matches!(message, bible_tab::Message::BibleSelected(_)) {
+                if matches!(
+                    message,
+                    bible_tab::Message::BibleSelected(_) | bible_tab::Message::ParallelToggled(_)
+                ) {
                     self.dismiss_menus();
                 }
 
@@ -1053,13 +1056,10 @@ impl App {
                 }
                 Task::none()
             }
-            Message::PassageFound(bible, reference, result) => {
-                let action = self.bible.found_with_style(
-                    bible,
-                    &reference,
-                    result,
-                    &self.settings.styles.scripture,
-                );
+            Message::PassageFound(lookup, result) => {
+                let action =
+                    self.bible
+                        .found_with_style(&lookup, result, &self.settings.styles.scripture);
                 self.bible_action(action)
             }
             Message::VersesFound(bible, query, result) => {
@@ -1539,16 +1539,29 @@ impl App {
     fn bible_action(&mut self, action: bible_tab::Action) -> Task<Message> {
         match action {
             bible_tab::Action::None => Task::none(),
-            bible_tab::Action::Lookup(bible, reference) => {
-                let query = reference.clone();
+            bible_tab::Action::Lookup(lookup) => {
+                let query = lookup.clone();
 
                 self.store.run(
-                    move |library| match library.passage(bible, &query) {
-                        Ok(passage) => Ok(Some(passage)),
-                        Err(sdw_library::Error::NotFound) => Ok(None),
-                        Err(error) => Err(error),
+                    move |library| {
+                        let found = match query.parallel {
+                            Some(parallel) => library.passage_with_parallel(
+                                query.bible,
+                                parallel,
+                                &query.reference,
+                            ),
+                            None => library
+                                .passage(query.bible, &query.reference)
+                                .map(|passage| (passage, ParallelMatch::Aligned)),
+                        };
+
+                        match found {
+                            Ok(found) => Ok(Some(found)),
+                            Err(sdw_library::Error::NotFound) => Ok(None),
+                            Err(error) => Err(error),
+                        }
                     },
-                    move |result| Message::PassageFound(bible, reference, result),
+                    move |result| Message::PassageFound(lookup, result),
                 )
             }
             bible_tab::Action::Search(bible, query) => {

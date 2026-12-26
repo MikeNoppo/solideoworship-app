@@ -483,7 +483,11 @@
     "no_hits_body": "Tidak ada ayat di {bible} yang memuat semua kata ini. Jika maksud Anda referensi, periksa nama kitabnya, misalnya Yoh 3:16.",
     "hits_hint": "Klik ayat untuk membukanya. Enter membuka hasil teratas.",
     "hits_truncated": "Hanya hasil teratas yang ditampilkan. Tambahkan kata lain untuk mempersempit pencarian.",
-    "back_to_hits": "Kembali ke hasil"
+    "back_to_hits": "Kembali ke hasil",
+    "add_parallel": "Tampilkan sebagai terjemahan kedua",
+    "remove_parallel": "Lepas terjemahan kedua",
+    "numbering_differs": "Penomoran ayat {bible} dan {parallel} berbeda di pasal ini. Pastikan teksnya cocok.",
+    "parallel_missing": "Perikop ini tidak ada di {parallel}. Hanya {bible} yang ditampilkan."
   },
   "bible_manager": {
     "copyright_note": "Alkitab tidak disertakan di aplikasi karena hak cipta penerbitnya. Impor file Zefania XML milik Anda sendiri, berenkoding UTF-8.",
@@ -536,7 +540,11 @@
     "shadows": "Bayangan di bawah dialog dan menu",
     "shadows_hint": "Matikan kalau aplikasi terasa lambat di komputer ini.",
     "sample_from": "Contoh dari {title}",
-    "text_heading": "TEKS"
+    "text_heading": "TEKS",
+    "sample_parallel_translation": "Kedua",
+    "sample_parallel_1": "Ini ayat contoh yang sama dalam terjemahan kedua.",
+    "sample_parallel_2": "Kedua terjemahan ikut dihitung dalam batas karakter.",
+    "sample_parallel_3": "Ayat bernomor sama tetap berada di slide yang sama."
   },
   "errors": {
     "not_found": "Data tidak ditemukan di library.",
@@ -679,7 +687,10 @@
     "invalid_transitions": "Masukkan durasi transisi dari 100 hingga 2000 md dalam kelipatan 50.",
     "demo_hint": "Coba tombol Pratinjau untuk mengganti slide contoh atau beralih ke Hitam, Kosong, atau Logo. Demo ini hanya berjalan di Pengaturan.",
     "demo_playing": "Memutar transisi contoh…",
-    "demo_idle": "Siap untuk transisi contoh"
+    "demo_idle": "Siap untuk transisi contoh",
+    "parallel_layout": "DUA TERJEMAHAN",
+    "parallel_stacked": "Atas-bawah",
+    "parallel_side_by_side": "Kiri-kanan"
   },
   "report": {
     "title": "Laporkan masalah",

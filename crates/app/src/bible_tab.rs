@@ -3,10 +3,10 @@ mod search;
 
 use iced::widget::{Column, Space, button, column, container, row, stack, text_input};
 use iced::{Center, Element, Fill, FillPortion, Padding, Pixels, Shrink};
-use sdw_core::bible::{Book, Passage, Reference, ReferenceError};
+use sdw_core::bible::{Book, Passage, Reference, ReferenceError, Verse};
 use sdw_core::compile;
 use sdw_core::theme::ScriptureStyle;
-use sdw_library::{BibleBook, BibleId, BibleSummary, VerseHit};
+use sdw_library::{BibleBook, BibleId, BibleSummary, ParallelMatch, VerseHit};
 
 pub use self::search::SEARCH_LIMIT;
 use self::search::Search;
@@ -26,6 +26,7 @@ const EXAMPLES: [&str; 4] = ["Yoh 3:16", "Mzm 23", "Rm 8:28-39", "1 Kor 13"];
 pub struct BibleTab {
     bibles: Vec<BibleSummary>,
     selected: Option<BibleId>,
+    parallel: Option<BibleId>,
     is_automatic: bool,
     index_for: Option<BibleId>,
     index: Vec<BibleBook>,
@@ -62,6 +63,7 @@ struct Found {
     chapters: Box<[(usize, Box<str>)]>,
     meta: Box<str>,
     long_note: Option<Box<str>>,
+    parallel_note: Option<Box<str>>,
     slides: usize,
     max_chars: usize,
     one_verse_per_slide: bool,
@@ -70,6 +72,7 @@ struct Found {
 #[derive(Debug, Clone)]
 pub enum Message {
     BibleSelected(BibleId),
+    ParallelToggled(BibleId),
     InputChanged(String),
     Example(&'static str),
     RecentSelected(usize),
@@ -93,10 +96,17 @@ impl Message {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub bible: BibleId,
+    pub parallel: Option<BibleId>,
+    pub reference: Reference,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Action {
     None,
-    Lookup(BibleId, Reference),
+    Lookup(Lookup),
     Search(BibleId, Box<str>),
     Add(Passage),
     Manage,
@@ -107,6 +117,7 @@ impl Default for BibleTab {
         Self {
             bibles: Vec::new(),
             selected: None,
+            parallel: None,
             is_automatic: false,
             index_for: None,
             index: Vec::new(),
@@ -145,6 +156,9 @@ impl BibleTab {
             }
         }
 
+        self.parallel = self.parallel.filter(|&parallel| {
+            self.selected != Some(parallel) && bibles.iter().any(|bible| bible.id == parallel)
+        });
         self.bibles = bibles;
         self.lookup()
     }
@@ -182,6 +196,11 @@ impl BibleTab {
             .and_then(|selected| self.bibles.iter().find(|bible| bible.id == selected))
     }
 
+    pub fn parallel(&self) -> Option<&BibleSummary> {
+        self.parallel
+            .and_then(|parallel| self.bibles.iter().find(|bible| bible.id == parallel))
+    }
+
     pub fn update(&mut self, message: Message) -> Action {
         match message {
             Message::BibleSelected(bible) => {
@@ -190,7 +209,18 @@ impl BibleTab {
                     self.index.clear();
                 }
                 self.selected = Some(bible);
+                self.parallel = self.parallel.filter(|&parallel| parallel != bible);
                 self.is_automatic = false;
+                self.lookup()
+            }
+            Message::ParallelToggled(bible) => {
+                if self.selected == Some(bible) {
+                    return Action::None;
+                }
+                self.parallel = (self.parallel != Some(bible)).then_some(bible);
+                if self.search.is_some() {
+                    return Action::None;
+                }
                 self.lookup()
             }
             Message::InputChanged(input) => {
@@ -412,17 +442,19 @@ impl BibleTab {
 
     pub fn found_with_style(
         &mut self,
-        bible: BibleId,
-        reference: &Reference,
-        result: Outcome<Option<Passage>>,
+        lookup: &Lookup,
+        result: Outcome<Option<(Passage, ParallelMatch)>>,
         style: &ScriptureStyle,
     ) -> Action {
-        if self.selected != Some(bible) || self.reference.as_ref() != Ok(reference) {
+        if self.selected != Some(lookup.bible)
+            || self.parallel != lookup.parallel
+            || self.reference.as_ref() != Ok(&lookup.reference)
+        {
             return Action::None;
         }
 
         match result {
-            Ok(Some(passage)) => {
+            Ok(Some((passage, parallel))) => {
                 let total = passage.verses().len();
 
                 self.found = Some(Found {
@@ -434,6 +466,7 @@ impl BibleTab {
                         )
                         .into_boxed_str()
                     }),
+                    parallel_note: self.parallel_note(parallel),
                     slides: 0,
                     max_chars: 0,
                     one_verse_per_slide: false,
@@ -463,11 +496,35 @@ impl BibleTab {
         Action::None
     }
 
+    fn parallel_note(&self, found: ParallelMatch) -> Option<Box<str>> {
+        let template = match found {
+            ParallelMatch::Aligned => return None,
+            ParallelMatch::NumberingDiffers => t().bible.numbering_differs,
+            ParallelMatch::Missing => t().bible.parallel_missing,
+        };
+        let bible = self.selected()?;
+        let parallel = self.parallel()?;
+
+        Some(
+            fill(
+                template,
+                &[
+                    ("bible", &bible.abbreviation),
+                    ("parallel", &parallel.abbreviation),
+                ],
+            )
+            .into_boxed_str(),
+        )
+    }
+
     pub fn set_style(&mut self, style: &ScriptureStyle) {
         let Some(mut found) = self.found.take() else {
             return;
         };
-        let translation = self.selected().map_or("", |bible| &*bible.title);
+        let translation = match found.passage.parallel() {
+            Some(_) => found.passage.translations(),
+            None => self.selected().map_or("", |bible| &*bible.title).into(),
+        };
         let total = found.passage.verses().len();
         found.slides = compile::scripture_len_with_style(&found.passage, style);
         found.max_chars = usize::from(style.max_chars);
@@ -812,31 +869,22 @@ impl BibleTab {
                     });
 
                 list.push(heading).push(ui::hrule(style::BORDER)).push(
-                    container(
-                        row![
-                            label(
-                                ui::number(verse.number.into()),
-                                11.0,
-                                style::MEDIUM,
-                                style::TEXT_3
-                            )
-                            .width(22),
-                            label(&verse.text, 13.0, style::INTER, style::TEXT_2)
-                                .line_height(1.45)
-                                .width(Fill),
-                        ]
-                        .spacing(12),
-                    )
+                    container(found.passage.parallel_verses(index).iter().fold(
+                        column![verse_row(verse, style::TEXT_2)].spacing(4),
+                        |list, verse| list.push(verse_row(verse, style::TEXT_3)),
+                    ))
                     .padding([8, 14]),
                 )
             });
 
-        let note = found.long_note.as_deref().map(|note| {
+        let note = |note| {
             column![
                 ui::hrule(style::BORDER),
                 container(ui::note(icon::INFO, note, style::TEXT_3)).padding([8, 14]),
             ]
-        });
+        };
+        let parallel_note = found.parallel_note.as_deref().map(note);
+        let long_note = found.long_note.as_deref().map(note);
 
         let back = self.back_to.is_some().then(|| {
             action(
@@ -849,8 +897,10 @@ impl BibleTab {
         });
 
         let card = container(
-            column![header, ui::scroll(verses).height(Shrink)]
-                .push(note)
+            column![header]
+                .push(parallel_note)
+                .push(ui::scroll(verses).height(Shrink))
+                .push(long_note)
                 .width(Fill),
         )
         .clip(true)
@@ -920,11 +970,32 @@ impl BibleTab {
                 )
                 .into_boxed_str();
 
-                Action::Lookup(bible, reference.clone())
+                Action::Lookup(Lookup {
+                    bible,
+                    parallel: self.parallel,
+                    reference: reference.clone(),
+                })
             }
             _ => Action::None,
         }
     }
+}
+
+fn verse_row(verse: &Verse, color: iced::Color) -> Element<'_, Message> {
+    row![
+        label(
+            ui::number(verse.number.into()),
+            11.0,
+            style::MEDIUM,
+            style::TEXT_3
+        )
+        .width(22),
+        label(&verse.text, 13.0, style::INTER, color)
+            .line_height(1.45)
+            .width(Fill),
+    ]
+    .spacing(12)
+    .into()
 }
 
 fn chapter_starts(passage: &Passage) -> Box<[(usize, Box<str>)]> {
@@ -1008,9 +1079,11 @@ fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
 #[cfg(test)]
 mod tests {
     use sdw_core::bible::{Book, Passage, Reference, Verse};
-    use sdw_library::{BibleId, BibleSummary, Library, VerseHit};
+    use sdw_core::theme::ScriptureStyle;
+    use sdw_library::{BibleId, BibleSummary, Library, ParallelMatch, VerseHit};
 
-    use super::{Action, BibleTab, Message};
+    use super::{Action, BibleTab, Lookup, Message};
+    use crate::work::Outcome;
 
     const ZEFANIA: &str = r#"<XMLBIBLE><BIBLEBOOK bnumber="43"><CHAPTER cnumber="3">
         <VERS vnumber="16">one</VERS><VERS vnumber="17">two</VERS>
@@ -1043,9 +1116,26 @@ mod tests {
 
     fn lookup(action: Action) -> (BibleId, Reference) {
         match action {
-            Action::Lookup(bible, reference) => (bible, reference),
+            Action::Lookup(lookup) => (lookup.bible, lookup.reference),
             other => panic!("expected a lookup, got {other:?}"),
         }
+    }
+
+    fn find(
+        tab: &mut BibleTab,
+        bible: BibleId,
+        reference: &Reference,
+        result: Outcome<Option<Passage>>,
+        style: &ScriptureStyle,
+    ) -> Action {
+        let lookup = Lookup {
+            bible,
+            parallel: tab.parallel,
+            reference: reference.clone(),
+        };
+        let result = result.map(|found| found.map(|passage| (passage, ParallelMatch::Aligned)));
+
+        tab.found_with_style(&lookup, result, style)
     }
 
     fn tab_with(abbreviations: &[&str]) -> BibleTab {
@@ -1089,7 +1179,8 @@ mod tests {
         let (bible, old) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
         let _ = tab.update(Message::InputChanged("Yoh 3:17".into()));
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &old,
             Ok(Some(passage(&old))),
@@ -1103,7 +1194,8 @@ mod tests {
     fn enter_adds_found_passage() {
         let mut tab = tab_with(&["TB"]);
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1120,7 +1212,8 @@ mod tests {
 
         assert_eq!(tab.update(Message::Submitted), Action::None);
 
-        let action = tab.found_with_style(
+        let action = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1134,7 +1227,8 @@ mod tests {
         let mut tab = tab_with(&["TB"]);
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 9:99".into())));
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(None),
@@ -1182,7 +1276,8 @@ mod tests {
             .collect();
         let passage = Passage::new(reference.clone(), "TB", verses).unwrap();
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage)),
@@ -1203,7 +1298,8 @@ mod tests {
         let mut tab = tab_with(&["TB"]);
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1217,7 +1313,8 @@ mod tests {
     fn added_passage_is_not_added_twice() {
         let mut tab = tab_with(&["TB"]);
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1228,7 +1325,8 @@ mod tests {
         assert_eq!(tab.update(Message::Submitted), Action::None);
 
         let _ = tab.update(Message::InputChanged("Yoh 3:16 ".into()));
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1243,7 +1341,8 @@ mod tests {
         let mut tab = BibleTab::default();
         let _ = tab.set_bibles(list.clone());
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1252,7 +1351,8 @@ mod tests {
         let _ = tab.update(Message::Submitted);
 
         let (bible, reference) = lookup(tab.set_bibles(list[1..].to_vec()));
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1267,7 +1367,8 @@ mod tests {
         let mut tab = tab_with(&["TB"]);
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Yoh 3:16".into())));
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1302,7 +1403,13 @@ mod tests {
         let mut style = sdw_core::Styles::default().scripture;
         style.one_verse_per_slide = true;
 
-        let _ = tab.found_with_style(bible, &reference, Ok(Some(passage.clone())), &style);
+        let _ = find(
+            &mut tab,
+            bible,
+            &reference,
+            Ok(Some(passage.clone())),
+            &style,
+        );
 
         let found = tab.found.as_ref().unwrap();
         assert_eq!(found.slides, 176);
@@ -1336,7 +1443,8 @@ mod tests {
             Some(crate::i18n::t().status.looking_up)
         );
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(None),
@@ -1444,7 +1552,8 @@ mod tests {
             .into();
         let passage = Passage::new(reference.clone(), "TB", verses).unwrap();
 
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage)),
@@ -1550,7 +1659,8 @@ mod tests {
 
         let (bible, reference) = lookup(tab.update(Message::Submitted));
         assert_eq!(reference.to_string(), "Yohanes 3:16");
-        let _ = tab.found_with_style(
+        let _ = find(
+            &mut tab,
             bible,
             &reference,
             Ok(Some(passage(&reference))),
@@ -1616,12 +1726,87 @@ mod tests {
     }
 
     #[test]
+    fn second_translation_is_looked_up_with_the_first() {
+        let mut tab = tab_with(&["TB", "NIV"]);
+        let first = tab.selected.unwrap();
+        let second = tab
+            .bibles
+            .iter()
+            .find(|bible| bible.id != first)
+            .unwrap()
+            .id;
+        let _ = tab.update(Message::InputChanged("Yoh 3:16".into()));
+
+        let Action::Lookup(paired) = tab.update(Message::ParallelToggled(second)) else {
+            panic!("expected a lookup");
+        };
+        assert_eq!((paired.bible, paired.parallel), (first, Some(second)));
+
+        let Action::Lookup(single) = tab.update(Message::ParallelToggled(second)) else {
+            panic!("expected a lookup");
+        };
+        assert_eq!(single.parallel, None);
+
+        let found = passage(&paired.reference);
+        let style = sdw_core::Styles::default().scripture;
+        let _ = tab.found_with_style(&paired, Ok(Some((found, ParallelMatch::Aligned))), &style);
+        assert!(tab.found.is_none());
+
+        assert_eq!(tab.update(Message::ParallelToggled(first)), Action::None);
+        assert_eq!(tab.parallel, None);
+    }
+
+    #[test]
+    fn second_translation_is_released_when_it_becomes_first_or_disappears() {
+        let mut tab = tab_with(&["NIV", "TB"]);
+        let list = tab.bibles.clone();
+        let _ = tab.update(Message::ParallelToggled(list[1].id));
+        assert_eq!(tab.parallel, Some(list[1].id));
+
+        let _ = tab.update(Message::BibleSelected(list[1].id));
+        assert_eq!(tab.parallel, None);
+
+        let _ = tab.update(Message::ParallelToggled(list[0].id));
+        let _ = tab.set_bibles(vec![list[1].clone()]);
+        assert_eq!(tab.parallel, None);
+    }
+
+    #[test]
+    fn mismatched_second_translation_is_explained() {
+        let cases = [
+            (ParallelMatch::Aligned, false),
+            (ParallelMatch::NumberingDiffers, true),
+            (ParallelMatch::Missing, true),
+        ];
+
+        for (found, explained) in cases {
+            let mut tab = tab_with(&["NIV", "TB"]);
+            let second = tab.bibles[1].id;
+            let _ = tab.update(Message::ParallelToggled(second));
+            let Action::Lookup(lookup) = tab.update(Message::InputChanged("Yoh 3:16".into()))
+            else {
+                panic!("expected a lookup");
+            };
+            let _ = tab.found_with_style(
+                &lookup,
+                Ok(Some((passage(&lookup.reference), found))),
+                &sdw_core::Styles::default().scripture,
+            );
+            let note = tab.found.as_ref().unwrap().parallel_note.as_deref();
+
+            assert_eq!(note.is_some(), explained, "{found:?}");
+            assert!(note.is_none_or(|note| note.contains("TB")), "{found:?}");
+        }
+    }
+
+    #[test]
     fn added_passages_record_deduplicated_recent_history() {
         let mut tab = tab_with(&["TB"]);
 
         for query in ["Yoh 3:16", "Yoh 3", "Yoh 3:16"] {
             let (bible, reference) = lookup(tab.update(Message::InputChanged(query.into())));
-            let _ = tab.found_with_style(
+            let _ = find(
+                &mut tab,
                 bible,
                 &reference,
                 Ok(Some(passage(&reference))),

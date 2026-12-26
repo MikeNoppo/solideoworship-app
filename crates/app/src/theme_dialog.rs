@@ -18,8 +18,8 @@ use sdw_core::labels::{LabelRule, LabelSettings, MAX_RULES};
 use sdw_core::settings::{CanvasFormat, FontSpec, FontWeight, ScreenMargins};
 use sdw_core::slide::{ContentKind, SlideDeck};
 use sdw_core::theme::{
-    BODY_SIZE, FOOTER_SIZE, LINE_HEIGHT, MARGIN, MAX_CHARS, MAX_LINES, ReferenceFormat,
-    ReferencePosition, Rgb, SlideTheme, TextAlign,
+    BODY_SIZE, FOOTER_SIZE, LINE_HEIGHT, MARGIN, MAX_CHARS, MAX_LINES, ParallelLayout,
+    ReferenceFormat, ReferencePosition, Rgb, SlideTheme, TextAlign,
 };
 use sdw_core::transition::{TransitionMode, TransitionSettings};
 use sdw_core::{ScheduleItem, Settings, Song};
@@ -247,6 +247,7 @@ pub enum Message {
     Translation(bool),
     ReferencePosition(ReferencePosition),
     ReferenceFormat(ReferenceFormat),
+    ParallelLayout(ParallelLayout),
     OneVerse(bool),
     FontSearch(FontSlot, String),
     FontSelected(FontSlot, &'static str),
@@ -461,6 +462,13 @@ impl ThemeDialog {
             }
             Message::ReferenceFormat(format) => {
                 self.draft.styles.scripture.reference_format = format;
+            }
+            Message::ParallelLayout(layout) => {
+                self.draft.styles.scripture.parallel_layout = layout;
+                if !matches!(&self.scripture, ScheduleItem::Passage(passage) if passage.parallel().is_some())
+                {
+                    self.scripture = sample_parallel_passage();
+                }
             }
             Message::OneVerse(value) => self.draft.styles.scripture.one_verse_per_slide = value,
             Message::FontPicker(slot) => {
@@ -842,23 +850,41 @@ fn sample_song() -> ScheduleItem {
     ))
 }
 
-fn sample_passage() -> ScheduleItem {
-    let verses = (1..)
-        .zip([
-            t().theme.sample_verse_1,
-            t().theme.sample_verse_2,
-            t().theme.sample_verse_3,
-        ])
+fn sample_verses(texts: [&str; 3]) -> Vec<Verse> {
+    (1..)
+        .zip(texts)
         .map(|(number, text)| Verse {
             chapter: 23,
             number,
             text: text.into(),
         })
-        .collect();
+        .collect()
+}
 
-    Book::from_number(19)
-        .and_then(|book| Reference::new(book, 23, None).ok())
-        .and_then(|reference| Passage::new(reference, t().theme.sample_translation, verses))
+fn sample_scripture() -> Option<Passage> {
+    let reference = Reference::new(Book::from_number(19)?, 23, None).ok()?;
+    let verses = sample_verses([
+        t().theme.sample_verse_1,
+        t().theme.sample_verse_2,
+        t().theme.sample_verse_3,
+    ]);
+
+    Passage::new(reference, t().theme.sample_translation, verses)
+}
+
+fn sample_passage() -> ScheduleItem {
+    sample_scripture().map_or_else(sample_song, ScheduleItem::Passage)
+}
+
+fn sample_parallel_passage() -> ScheduleItem {
+    let verses = sample_verses([
+        t().theme.sample_parallel_1,
+        t().theme.sample_parallel_2,
+        t().theme.sample_parallel_3,
+    ]);
+
+    sample_scripture()
+        .map(|passage| passage.with_parallel(t().theme.sample_parallel_translation, verses))
         .map_or_else(sample_song, ScheduleItem::Passage)
 }
 
