@@ -75,6 +75,8 @@ pub enum Notice {
     Library,
     Screens,
     Disconnected,
+    FoldbackDisconnected(Box<str>),
+    FoldbackDisplaced,
     Taken(Box<str>),
     Failure(Box<str>),
 }
@@ -167,6 +169,7 @@ pub enum Message {
     OutputRequested,
     OutputOpened(window::Id),
     OutputDismissed,
+    EscapePressed(window::Id),
     OutputStateChanged(OutputState),
     OutputStateToggled(OutputState),
 
@@ -267,6 +270,11 @@ pub enum Message {
     AlertTimer,
     AlertPresetsSaved(Outcome<Vec<sdw_core::AlertPreset>>),
 
+    FoldbackRequested,
+    FoldbackDialog(crate::foldback_dialog::Message),
+    FoldbackOpened(window::Id),
+    FoldbackTick,
+
     MediaLoaded(Outcome<Vec<MediaSummary>>),
     MediaFilterSelected(Option<MediaKind>),
     MediaViewChanged(MediaView),
@@ -329,6 +337,10 @@ impl Message {
             | Self::AlertStopped
             | Self::AlertTimer
             | Self::AlertPresetsSaved(..)
+            | Self::FoldbackRequested
+            | Self::FoldbackDialog(..)
+            | Self::FoldbackOpened(..)
+            | Self::FoldbackTick
             | Self::MediaImageDecoded(..)
             | Self::MediaPlayerOpened(..)
             | Self::MediaEngineEvent(..)
@@ -352,6 +364,7 @@ impl Message {
             | Self::OutputRequested
             | Self::OutputOpened(..)
             | Self::OutputDismissed
+            | Self::EscapePressed(..)
             | Self::OutputStateChanged(..)
             | Self::OutputStateToggled(..)
             | Self::WindowCloseRequested(..)

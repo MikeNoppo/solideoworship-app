@@ -2,6 +2,7 @@
 
 mod alerts;
 mod app_alerts;
+mod app_foldback;
 mod app_live;
 mod app_media;
 mod app_modals;
@@ -16,6 +17,7 @@ mod drag;
 mod editor;
 mod files;
 mod focus;
+mod foldback_dialog;
 mod i18n;
 mod icon;
 mod illustration;
@@ -54,6 +56,7 @@ use sdw_core::{MediaKind, OutputState, Presentation, ScheduleItem, Settings, Son
 use sdw_library::{MediaId, MediaSummary, SongId, SongSummary};
 
 use crate::alerts::{AlertDialog, AlertRuntime};
+use crate::app_foldback::Foldback;
 use crate::app_live::load_displays;
 use crate::app_schedule::open_schedule;
 use crate::app_update::{ExitHandoff, Updater};
@@ -65,6 +68,7 @@ use crate::display::Display;
 use crate::editor::Editor;
 #[cfg(test)]
 use crate::files::SaveFailure;
+use crate::foldback_dialog::FoldbackDialog;
 use crate::i18n::{fill, t};
 use crate::media_engine::{MediaEngine, MediaEvent, MediaSlot, ViewportSlot};
 #[cfg(test)]
@@ -239,6 +243,7 @@ enum Modal {
     Bibles(Box<BibleManager>),
     Report(Box<BugReport>),
     Alerts(Box<AlertDialog>),
+    Foldback(Box<FoldbackDialog>),
 }
 
 #[derive(Default)]
@@ -312,6 +317,7 @@ struct App {
     live_sections: Vec<Box<str>>,
     playback: Option<Playback>,
     alerts: AlertRuntime,
+    foldback: Foldback,
 
     output_state: OutputState,
     library_tab: LibraryTab,
@@ -379,6 +385,9 @@ impl App {
         if self.output == Some(window) {
             return t().app.output_window_title.to_owned();
         }
+        if self.foldback.window == Some(window) {
+            return t().foldback.window_title.to_owned();
+        }
 
         let marker = if self.schedule.is_dirty() { "● " } else { "" };
 
@@ -410,6 +419,7 @@ impl App {
         }
         let refreshes_captions = message.refreshes_captions();
         let task = self.handle(message);
+        self.fit_foldback();
 
         if !refreshes_captions {
             return task;
@@ -503,6 +513,7 @@ impl App {
                 self.displays_loaded = true;
                 self.displays.clear();
                 self.selected = None;
+                self.foldback.selected = None;
                 self.screens_error = Some(sentence(t().notice.screens_body, &error));
                 self.notify(Notice::Screens);
 
@@ -543,6 +554,13 @@ impl App {
                 self.reopen_output = false;
                 self.close_output()
             }
+            Message::EscapePressed(window) => {
+                if self.foldback.window == Some(window) {
+                    self.dismiss_foldback()
+                } else {
+                    self.handle(Message::OutputDismissed)
+                }
+            }
             // Output state transitions are gated here, not in the view, so the keyboard
             // path and the button path obey the same conditions.
             Message::OutputStateChanged(state) => {
@@ -565,6 +583,8 @@ impl App {
                 if self.output == Some(id) {
                     self.reopen_output = false;
                     self.playback = None;
+                } else if self.foldback.window == Some(id) {
+                    return self.dismiss_foldback();
                 }
                 window::close(id)
             }
@@ -573,6 +593,8 @@ impl App {
                 if self.control == Some(id) {
                     self.control_width = size.width;
                     self.control_height = size.height;
+                } else if self.foldback.window == Some(id) {
+                    self.resize_foldback(size);
                 }
                 Task::none()
             }
@@ -1082,6 +1104,17 @@ impl App {
                 Task::none()
             }
 
+            Message::FoldbackRequested => {
+                self.handle_foldback_requested();
+                Task::none()
+            }
+            Message::FoldbackDialog(message) => self.handle_foldback_dialog(message),
+            Message::FoldbackOpened(id) => self.foldback_opened(id),
+            Message::FoldbackTick => {
+                self.tick_foldback();
+                Task::none()
+            }
+
             Message::MediaLoaded(result) => {
                 match result {
                     Ok(items) => {
@@ -1190,6 +1223,7 @@ impl App {
                 self.schedule.recompile(&self.settings.styles);
                 self.bible.set_style(&self.settings.styles.scripture);
                 self.resolve_monitor();
+                self.resolve_foldback_monitor();
 
                 self.songs_truncated = songs.len() > SONG_LIMIT;
                 songs.truncate(SONG_LIMIT);
@@ -1246,6 +1280,10 @@ impl App {
                 self.active_alert_view(),
                 self.scene_theme().layout,
             );
+        }
+
+        if self.foldback.window == Some(window) {
+            return render::foldback::view(self.foldback_view());
         }
 
         if self.splash == Some(window) {
@@ -1332,6 +1370,10 @@ impl App {
             );
         }
 
+        subscriptions.push(
+            self.foldback
+                .subscription(matches!(self.modal, Some(Modal::Foldback(_)))),
+        );
         subscriptions.push(self.media.subscription().map(Message::MediaEngineEvent));
 
         Subscription::batch(subscriptions)

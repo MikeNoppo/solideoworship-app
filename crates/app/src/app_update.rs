@@ -200,7 +200,7 @@ impl App {
                 }
             }
             Event::Install => {
-                if self.output.is_none()
+                if !self.is_presenting()
                     && !self.update_work_in_flight()
                     && matches!(self.updater.status, Status::Ready(_))
                 {
@@ -212,7 +212,7 @@ impl App {
     }
 
     pub fn install_update(&mut self, discard: bool) -> Task<Message> {
-        if self.output.is_some() || self.modal.is_some() {
+        if self.is_presenting() || self.modal.is_some() {
             return Task::none();
         }
         let Status::Ready(package) = &self.updater.status else {

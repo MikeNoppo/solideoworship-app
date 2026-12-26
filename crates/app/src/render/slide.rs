@@ -24,6 +24,8 @@ use sdw_media::VideoFrame;
 use super::{fonts, video_shader};
 use crate::logo;
 
+const MIN_UNWRAPPED_RATIO: f32 = 0.6;
+
 pub fn color(rgb: Rgb) -> Color {
     Color::from_rgb(rgb.r, rgb.g, rgb.b)
 }
@@ -673,6 +675,43 @@ where
         }
     }
     low.floor().max(min_size)
+}
+
+pub fn fitted_text_size(
+    content: &str,
+    font: Font,
+    line_height: f32,
+    area: Size,
+    sizes: std::ops::RangeInclusive<f32>,
+) -> f32 {
+    let run = |size| Run {
+        content,
+        font,
+        size,
+        line_height: typography::LineHeight::Relative(line_height),
+        align: text::Alignment::Center,
+        color: Rgb::from_rgb8(255, 255, 255),
+        alpha: 1.0,
+        underline: false,
+    };
+    let wrapped = fit_font_size(
+        *sizes.start(),
+        *sizes.end(),
+        area.width,
+        area.height,
+        0.0,
+        |size| std::iter::once(run(size)),
+    );
+    let longest_line = run(wrapped).bounds(f32::INFINITY).width;
+    if longest_line <= area.width {
+        return wrapped;
+    }
+    let unwrapped = (wrapped * area.width / longest_line).floor();
+    if unwrapped >= wrapped * MIN_UNWRAPPED_RATIO && unwrapped >= *sizes.start() {
+        unwrapped
+    } else {
+        wrapped
+    }
 }
 
 #[derive(Clone, Copy)]

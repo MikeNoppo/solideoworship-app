@@ -162,7 +162,7 @@ impl App {
                 self.update(Message::BibleManager(bible_manager::Message::Close))
             }
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Dismiss)),
-            Some(Modal::Alerts(_)) => {
+            Some(Modal::Alerts(_) | Modal::Foldback(_)) => {
                 self.modal = None;
                 Task::none()
             }
@@ -176,7 +176,7 @@ impl App {
             Some(Modal::Theme(_)) => self.update(Message::Theme(theme_dialog::Message::Save)),
             Some(Modal::Unsaved(_)) => self.update(Message::Unsaved(UnsavedChoice::Save)),
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Submit)),
-            Some(Modal::Bibles(_) | Modal::Alerts(_)) => Task::none(),
+            Some(Modal::Bibles(_) | Modal::Alerts(_) | Modal::Foldback(_)) => Task::none(),
             None => self.update(Message::ScheduleSaveRequested),
         }
     }
@@ -210,6 +210,7 @@ impl App {
         match result {
             Ok(mut settings) => {
                 settings.general.ui_scale = self.settings.general.ui_scale;
+                settings.foldback.clone_from(&self.settings.foldback);
                 let task = self.apply_settings(*settings);
                 let settings = &self.settings;
                 if ticket == self.modal_ticket {

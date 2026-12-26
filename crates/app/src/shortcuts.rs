@@ -45,7 +45,10 @@ pub(crate) fn operator_shortcut(
             // WHY: iced fills `key` from key_without_modifiers, so
             // Cmd+C/Ctrl+C also arrives as Character("c"). Without this check,
             // copying text would clear the projector screen.
-        ) if modifiers.is_empty() => shortcut(key),
+        ) if modifiers.is_empty() => match key {
+            keyboard::Key::Named(Named::Escape) => Some(Message::EscapePressed(window)),
+            key => shortcut(key),
+        },
         _ => None,
     }
 }
@@ -135,7 +138,6 @@ pub(crate) fn shortcut(key: keyboard::Key) -> Option<Message> {
         keyboard::Key::Character("c") => Some(Message::OutputStateToggled(OutputState::Clear)),
         keyboard::Key::Character("l") => Some(Message::OutputStateToggled(OutputState::Logo)),
         keyboard::Key::Named(Named::F5) => Some(Message::OutputRequested),
-        keyboard::Key::Named(Named::Escape) => Some(Message::OutputDismissed),
         keyboard::Key::Named(Named::Delete | Named::Backspace) => Some(Message::SelectedRemoved),
         keyboard::Key::Character("/") => Some(Message::SearchFocused),
         _ => None,

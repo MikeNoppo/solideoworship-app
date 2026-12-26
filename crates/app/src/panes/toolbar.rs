@@ -137,6 +137,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
         )
     });
 
+    let foldback = indicator_button(
+        icon::MIC_VOCAL,
+        app.foldback.window.is_some(),
+        Message::FoldbackRequested,
+        t().foldback.title,
+    );
+
     let report = hint(
         icon_button(
             icon::CIRCLE_ALERT,
@@ -149,6 +156,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     let tools = row![alerts_button]
         .push(stop_alert)
+        .push(foldback)
         .push(settings)
         .push(report)
         .spacing(2);
