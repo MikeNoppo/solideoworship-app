@@ -121,7 +121,8 @@ pub fn open(path: &Path) -> Result<Vec<ScheduledItem>, ScheduleFileError> {
 fn needs_latest_version(item: &ScheduleItem) -> bool {
     match item {
         ScheduleItem::Passage(passage) => {
-            passage.reference().chapter() != passage.reference().end_chapter()
+            passage.parallel().is_some()
+                || passage.reference().chapter() != passage.reference().end_chapter()
         }
         ScheduleItem::Song(_) | ScheduleItem::Media(_) => false,
     }
@@ -205,6 +206,8 @@ enum ItemDto {
         verses: Option<[u16; 2]>,
         translation: String,
         text: Vec<VerseDto>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parallel: Option<ParallelDto>,
     },
     Media {
         sha256: String,
@@ -215,6 +218,12 @@ enum ItemDto {
         height: Option<u32>,
         duration_ms: Option<u64>,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+struct ParallelDto {
+    translation: String,
+    text: Vec<VerseDto>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -269,6 +278,10 @@ impl From<&ScheduleItem> for ItemDto {
                     verses: reference.verses().map(|(start, end)| [start, end]),
                     translation: passage.translation().to_owned(),
                     text: encode_verses(passage.verses(), chapter),
+                    parallel: passage.parallel().map(|parallel| ParallelDto {
+                        translation: parallel.translation().to_owned(),
+                        text: encode_verses(parallel.verses(), chapter),
+                    }),
                 }
             }
             ScheduleItem::Media(media) => Self::Media {
@@ -312,6 +325,7 @@ impl ItemDto {
                 verses,
                 translation,
                 text,
+                parallel,
             } => {
                 let reference = Reference::across(
                     Book::from_number(book)?,
@@ -321,7 +335,15 @@ impl ItemDto {
                 .ok()?;
                 let verses = decode_verses(text, chapter);
 
-                Passage::new(reference, &translation, verses).map(ScheduleItem::Passage)
+                let passage = Passage::new(reference, &translation, verses)?;
+
+                Some(ScheduleItem::Passage(match parallel {
+                    Some(parallel) => passage.with_parallel(
+                        &parallel.translation,
+                        decode_verses(parallel.text, chapter),
+                    ),
+                    None => passage,
+                }))
             }
             Self::Media {
                 sha256,
@@ -535,6 +557,28 @@ mod tests {
         let items = scheduled(vec![ScheduleItem::Passage(
             Passage::new(reference, "TB", verses).unwrap(),
         )]);
+
+        save(&path, &items).unwrap();
+        let json = fs::read_to_string(&path).unwrap();
+
+        assert!(json.contains("\"version\": 4"));
+        assert_eq!(open(&path).unwrap(), items);
+    }
+
+    #[test]
+    fn second_translations_use_version_4_and_round_trip() {
+        let dir = TempDir::new("schedule-parallel");
+        let path = dir.path().join("parallel.sdw");
+        let verse = |text: &str| Verse {
+            chapter: 3,
+            number: 16,
+            text: text.into(),
+        };
+        let reference = Reference::parse("Yoh 3:16").unwrap();
+        let passage = Passage::new(reference, "TB", vec![verse("satu")])
+            .unwrap()
+            .with_parallel("NIV", vec![verse("one")]);
+        let items = scheduled(vec![ScheduleItem::Passage(passage)]);
 
         save(&path, &items).unwrap();
         let json = fs::read_to_string(&path).unwrap();
