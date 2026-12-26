@@ -57,21 +57,9 @@ impl From<io::Error> for ScheduleFileError {
 }
 
 pub fn save(path: &Path, items: &[ScheduledItem]) -> Result<(), ScheduleFileError> {
-    let version = if items.iter().any(|entry| needs_latest_version(entry.item())) {
-        VERSION
-    } else if items.iter().any(|entry| entry.background().is_some()) {
-        3
-    } else if items
-        .iter()
-        .any(|entry| matches!(entry.item(), ScheduleItem::Media(_)))
-    {
-        2
-    } else {
-        1
-    };
     let file = FileDto {
         format: FORMAT.to_owned(),
-        version,
+        version: items.iter().map(required_version).max().unwrap_or(1),
         items: items.iter().map(EntryDto::from).collect(),
     };
     let json = serde_json::to_string_pretty(&file).map_err(io::Error::from)?;
@@ -118,14 +106,18 @@ pub fn open(path: &Path) -> Result<Vec<ScheduledItem>, ScheduleFileError> {
         .collect()
 }
 
-fn needs_latest_version(item: &ScheduleItem) -> bool {
-    match item {
-        ScheduleItem::Passage(passage) => {
-            passage.parallel().is_some()
-                || passage.reference().chapter() != passage.reference().end_chapter()
+fn required_version(entry: &ScheduledItem) -> u32 {
+    let item = match entry.item() {
+        ScheduleItem::Passage(passage)
+            if passage.parallel().is_some() || passage.reference().spans_chapters() =>
+        {
+            4
         }
-        ScheduleItem::Song(_) | ScheduleItem::Media(_) => false,
-    }
+        ScheduleItem::Media(_) => 2,
+        ScheduleItem::Song(_) | ScheduleItem::Passage(_) => 1,
+    };
+
+    item.max(if entry.background().is_some() { 3 } else { 1 })
 }
 
 fn temporary_path(path: &Path) -> PathBuf {
