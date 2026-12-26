@@ -854,6 +854,7 @@ mod tests {
             reference.clone(),
             "TB",
             vec![Verse {
+                chapter: reference.chapter(),
                 number: 16,
                 text: "one".into(),
             }],
@@ -995,6 +996,7 @@ mod tests {
         let (bible, reference) = lookup(tab.update(Message::InputChanged("Mzm 119".into())));
         let verses = (1..=176)
             .map(|number| Verse {
+                chapter: 119,
                 number,
                 text: "verse".into(),
             })
@@ -1111,6 +1113,7 @@ mod tests {
             "TB",
             (1..=176)
                 .map(|number| Verse {
+                    chapter: 119,
                     number,
                     text: "verse".into(),
                 })

@@ -436,6 +436,7 @@ impl Cursor<'_> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verse {
+    pub chapter: u16,
     pub number: u16,
     pub text: Box<str>,
 }
@@ -502,6 +503,7 @@ mod tests {
         numbers
             .iter()
             .map(|&number| Verse {
+                chapter: 23,
                 number,
                 text: format!("ayat {number}").into_boxed_str(),
             })

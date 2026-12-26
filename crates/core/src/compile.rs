@@ -517,6 +517,7 @@ mod tests {
         let verses = verses
             .iter()
             .map(|&(number, text)| Verse {
+                chapter,
                 number,
                 text: text.into(),
             })
@@ -637,10 +638,12 @@ mod tests {
         let reference = Reference::new(Book::from_number(19).unwrap(), 23, Some((1, 2))).unwrap();
         let verses = vec![
             Verse {
+                chapter: 23,
                 number: 1,
                 text: "one".into(),
             },
             Verse {
+                chapter: 23,
                 number: 2,
                 text: "two".into(),
             },

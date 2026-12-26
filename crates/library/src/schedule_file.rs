@@ -288,6 +288,7 @@ impl ItemDto {
                 let verses = text
                     .into_iter()
                     .map(|verse| Verse {
+                        chapter,
                         number: verse.number,
                         text: verse.text.into_boxed_str(),
                     })
@@ -345,10 +346,12 @@ mod tests {
         let reference = Reference::new(Book::from_number(43).unwrap(), 3, Some((16, 17))).unwrap();
         let verses = vec![
             Verse {
+                chapter: 3,
                 number: 16,
                 text: "one".into(),
             },
             Verse {
+                chapter: 3,
                 number: 17,
                 text: "two".into(),
             },

@@ -164,6 +164,7 @@ mod tests {
         let reference = Reference::new(Book::from_number(19).unwrap(), 23, None).unwrap();
         let verses = (1..=3)
             .map(|number| Verse {
+                chapter: 23,
                 number,
                 text: "word ".repeat(10).into_boxed_str(),
             })
@@ -237,10 +238,12 @@ mod tests {
             "TB",
             vec![
                 Verse {
+                    chapter: 3,
                     number: 16,
                     text: "Kasih Allah".into(),
                 },
                 Verse {
+                    chapter: 3,
                     number: 17,
                     text: "Dunia diselamatkan".into(),
                 },

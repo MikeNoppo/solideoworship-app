@@ -166,6 +166,7 @@ impl Library {
                 ),
                 |row| {
                     Ok(Verse {
+                        chapter: reference.chapter(),
                         number: row.get(0)?,
                         text: row.get::<_, String>(1)?.into_boxed_str(),
                     })
