@@ -184,6 +184,14 @@ impl SlideTheme {
         }
     }
 
+    pub fn presentation() -> Self {
+        Self {
+            background: Rgb::from_rgb8(16, 16, 18),
+            margin: 0.0,
+            ..Self::song()
+        }
+    }
+
     pub fn clamped(self) -> Self {
         Self {
             background: self.background.clamped(),
@@ -234,6 +242,7 @@ pub struct Styles {
     pub song: SongStyle,
     pub scripture: ScriptureStyle,
     pub media: SlideTheme,
+    pub presentation: SlideTheme,
 }
 
 impl Styles {
@@ -242,6 +251,7 @@ impl Styles {
             ContentKind::Song => &self.song.theme,
             ContentKind::Scripture => &self.scripture.theme,
             ContentKind::Media => &self.media,
+            ContentKind::Presentation => &self.presentation,
         }
     }
 
@@ -264,6 +274,7 @@ impl Styles {
                 ..self.scripture
             },
             media: self.media.clamped(),
+            presentation: self.presentation.clamped(),
         }
     }
 }
@@ -290,6 +301,7 @@ impl Default for Styles {
                 parallel_layout: ParallelLayout::Stacked,
             },
             media: SlideTheme::media(),
+            presentation: SlideTheme::presentation(),
         }
     }
 }

@@ -4,10 +4,13 @@ use std::time::{Instant, SystemTime};
 use iced::window;
 use sdw_core::bible::Passage;
 use sdw_core::slide::ContentKind;
-use sdw_core::{MediaKind, OutputState, Presentation, ScheduledItem, Settings, Song};
+use sdw_core::{
+    MediaKind, OutputState, Presentation, PresentationDoc, PresentationSource, ScheduledItem,
+    Settings, Song,
+};
 use sdw_library::{
-    BibleBook, BibleId, BibleSummary, ImportReport, MediaId, MediaSummary, ParallelMatch, SongId,
-    SongSummary, VerseHit,
+    BibleBook, BibleId, BibleSummary, ImportReport, MediaId, MediaSummary, ParallelMatch,
+    PresentationId, PresentationSummary, SongId, SongSummary, VerseHit,
 };
 use sdw_media::ImageCacheKey;
 
@@ -48,10 +51,16 @@ pub enum LibraryTab {
     Songs,
     Scripture,
     Media,
+    Presentations,
 }
 
 impl LibraryTab {
-    pub const ALL: [Self; 3] = [Self::Songs, Self::Scripture, Self::Media];
+    pub const ALL: [Self; 4] = [
+        Self::Songs,
+        Self::Scripture,
+        Self::Media,
+        Self::Presentations,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -299,6 +308,21 @@ pub enum Message {
     MediaSeekCommitted(MediaSlot),
     MediaMuteToggle(MediaSlot),
     MediaLoopToggle(MediaSlot),
+
+    PresentationsLoaded(Outcome<Vec<PresentationSummary>>),
+    PresentationFilterSelected(Option<PresentationSource>),
+    PresentationSearchChanged(String),
+    PresentationNewRequested,
+    PresentationCreated(Outcome<PresentationId>),
+    PresentationImportRequested,
+    PresentationImportPicked(Option<PathBuf>),
+    PresentationImported(Outcome<PresentationSummary>),
+    PresentationPreviewed(PresentationId),
+    PresentationPicked(PresentationId),
+    PresentationDocLoadedForPreview(u64, Outcome<PresentationDoc>),
+    PresentationDocLoadedForSchedule(Outcome<PresentationDoc>),
+    PresentationDeleteRequested(PresentationId),
+    PresentationDeleted(Outcome<Option<Box<str>>>),
 }
 impl Message {
     pub fn refreshes_captions(&self) -> bool {
@@ -444,7 +468,21 @@ impl Message {
             | Self::MediaSeekChanged(..)
             | Self::MediaSeekCommitted(..)
             | Self::MediaMuteToggle(..)
-            | Self::MediaLoopToggle(..) => true,
+            | Self::MediaLoopToggle(..)
+            | Self::PresentationsLoaded(..)
+            | Self::PresentationFilterSelected(..)
+            | Self::PresentationSearchChanged(..)
+            | Self::PresentationNewRequested
+            | Self::PresentationCreated(..)
+            | Self::PresentationImportRequested
+            | Self::PresentationImportPicked(..)
+            | Self::PresentationImported(..)
+            | Self::PresentationPreviewed(..)
+            | Self::PresentationPicked(..)
+            | Self::PresentationDocLoadedForPreview(..)
+            | Self::PresentationDocLoadedForSchedule(..)
+            | Self::PresentationDeleteRequested(..)
+            | Self::PresentationDeleted(..) => true,
         }
     }
 }

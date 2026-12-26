@@ -28,6 +28,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 LibraryTab::Songs => icon::MUSIC,
                 LibraryTab::Scripture => icon::BOOK_OPEN,
                 LibraryTab::Media => icon::LAYOUT_GRID,
+                LibraryTab::Presentations => icon::FILE_TEXT,
             };
             let color = if is_active {
                 style::TEXT
@@ -89,6 +90,25 @@ pub fn view(app: &App) -> Element<'_, Message> {
             enabled.then_some(Message::MediaImportRequested),
         )
         .into(),
+        LibraryTab::Presentations => row![
+            action(
+                Tone::Secondary,
+                Some(icon::PLUS),
+                t().library.new_deck,
+                None,
+                enabled.then_some(Message::PresentationNewRequested),
+            ),
+            action(
+                Tone::Secondary,
+                Some(icon::DOWNLOAD),
+                t().library.import_deck,
+                None,
+                enabled.then_some(Message::PresentationImportRequested),
+            ),
+        ]
+        .spacing(6)
+        .align_y(Center)
+        .into(),
     };
 
     let header = container(
@@ -127,6 +147,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
         LibraryTab::Media => (
             crate::panes::media::sidebar(app, enabled),
             crate::panes::media::body(app, enabled),
+        ),
+        LibraryTab::Presentations => (
+            crate::panes::presentations::sidebar(app, enabled),
+            crate::panes::presentations::body(app, enabled),
         ),
     };
 

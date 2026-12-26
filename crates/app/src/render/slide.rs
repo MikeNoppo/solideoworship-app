@@ -11,17 +11,17 @@ use iced::{
     Center, Color, ContentFit, Element, Fill, Font, Length, Padding, Point, Rectangle, Renderer,
     Size, Theme, Vector, alignment, mouse,
 };
-use sdw_core::MediaFit;
 use sdw_core::format::{
-    BoxFill, BoxFormat, BoxPadding, TextOutline, TextShadow, TextShadowOverride, TextSize,
-    VerticalAlign,
+    BoxFill, BoxFormat, BoxPadding, TextFormat, TextOutline, TextShadow, TextShadowOverride,
+    TextSize, VerticalAlign,
 };
 use sdw_core::settings::{ContentArea, FontSpec};
 use sdw_core::slide::{Slide, SlideBox};
 use sdw_core::theme::{
     BODY_SIZE, CANVAS_WIDTH, FOOTER_SIZE, ParallelLayout, Rgb, SlideTheme, TextAlign,
 };
-use sdw_media::VideoFrame;
+use sdw_core::{MediaFit, MediaHash, ShapeKind, SlideElement};
+use sdw_media::{ImageTier, VideoFrame};
 
 use super::{fonts, video_shader};
 use crate::logo;
@@ -45,10 +45,15 @@ pub fn color_with_opacity(rgb: Rgb, opacity: f32) -> Color {
     }
 }
 
+pub trait ElementImageLookup {
+    fn image_for(&self, sha256: &MediaHash, tier: ImageTier) -> Option<&image::Handle>;
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct MediaBackdrop<'a> {
     pub image: Option<ImageBackdrop<'a>>,
     pub video: Option<VideoBackdrop<'a>>,
+    pub element_images: Option<(&'a dyn ElementImageLookup, ImageTier)>,
 }
 
 #[derive(Clone, Copy)]
@@ -289,7 +294,13 @@ fn canvas_sampled<'a, Message: 'a>(
     // That is why a 160 px thumbnail and a 1920 px projector share the same layout.
     let scale = width / CANVAS_WIDTH;
     let height = width / theme.layout.ratio();
-    let background = color(appearance.background);
+    let background = match slide
+        .filter(|_| appearance.background_media_visible && appearance.logo_opacity == 0.0)
+        .and_then(|slide| slide.background_color)
+    {
+        Some(rgb) => color(rgb),
+        None => color(appearance.background),
+    };
     let margins = theme.layout.margins;
 
     let (body, padding) = if appearance.logo_opacity > 0.0 {
@@ -320,6 +331,28 @@ fn canvas_sampled<'a, Message: 'a>(
         };
         (lockup, padding)
     } else {
+        if let Some(elements) = slide.and_then(|s| s.elements.as_deref()) {
+            let frame = StageFrame {
+                canvas_w: width,
+                canvas_h: height,
+                scale,
+                opacity: appearance.body_opacity,
+            };
+            let content = if appearance.body_opacity > 0.0 {
+                elements_layer(elements, theme, frame, backdrop.element_images)
+            } else {
+                Space::new().into()
+            };
+            return canvas_frame(
+                content,
+                width,
+                height,
+                background,
+                radius,
+                backdrop_layer(appearance, backdrop),
+            );
+        }
+
         let area = theme.layout.content_area(theme.margin);
         let has_custom = slide.is_some_and(|slide| {
             slide.body_box.is_some() || slide.footer_box.is_some() || slide.format.is_some()
@@ -918,6 +951,207 @@ fn custom_boxes_layer<'a, Message: 'a>(
     }
 
     layers.width(Fill).height(Fill).into()
+}
+
+fn elements_layer<'a, Message: 'a>(
+    elements: &'a [SlideElement],
+    theme: &'a SlideTheme,
+    frame: StageFrame,
+    element_images: Option<(&'a dyn ElementImageLookup, ImageTier)>,
+) -> Element<'a, Message> {
+    let mut layers = stack![];
+    for element in elements {
+        let layer: Element<'_, Message> = match element {
+            SlideElement::Text {
+                bounds,
+                text,
+                style,
+                box_style,
+                ..
+            } => {
+                let resolved = resolve_element_text_style(text, style, box_style, theme, *bounds);
+                let text_opacity = (frame.opacity * resolved.opacity).clamp(0.0, 1.0);
+                let mut col = Column::new().width(Fill);
+                for line in text.split('\n') {
+                    let run = Run {
+                        content: line,
+                        size: resolved.size,
+                        font: resolved.font,
+                        color: resolved.color,
+                        alpha: 1.0,
+                        line_height: typography::LineHeight::Relative(resolved.line_height),
+                        align: resolved.align_x,
+                        underline: resolved.underline,
+                    };
+                    col = col.push(run.widget(
+                        frame.scale,
+                        text_opacity,
+                        resolved.shadow,
+                        resolved.outline,
+                    ));
+                }
+                placed_formatted_box(col.into(), *bounds, Some(box_style), resolved, false, frame)
+            }
+            SlideElement::Image {
+                bounds,
+                media,
+                fit,
+                opacity,
+                ..
+            } => {
+                let resolved_handle =
+                    element_images.and_then(|(lookup, tier)| lookup.image_for(&media.sha256, tier));
+                let content: Element<'_, Message> = match resolved_handle {
+                    Some(handle) => image(handle.clone())
+                        .width(Fill)
+                        .height(Fill)
+                        .content_fit(to_content_fit(*fit))
+                        .opacity((frame.opacity * *opacity).clamp(0.0, 1.0))
+                        .into(),
+                    None => Space::new().width(Fill).height(Fill).into(),
+                };
+                let style = ResolvedTextStyle {
+                    font: fonts::resolve(&theme.body_font),
+                    size: theme.body_size,
+                    line_height: theme.line_height,
+                    align_x: typography::Alignment::Center,
+                    align_y: alignment::Vertical::Center,
+                    color: theme.body,
+                    opacity: (*opacity).clamp(0.0, 1.0),
+                    outline: None,
+                    shadow: None,
+                    underline: false,
+                    padding: BoxPadding::default(),
+                };
+                placed_formatted_box(content, *bounds, None, style, false, frame)
+            }
+            SlideElement::Shape {
+                bounds,
+                kind,
+                box_style,
+                ..
+            } => {
+                let style = ResolvedTextStyle {
+                    font: fonts::resolve(&theme.body_font),
+                    size: theme.body_size,
+                    line_height: theme.line_height,
+                    align_x: typography::Alignment::Center,
+                    align_y: alignment::Vertical::Center,
+                    color: theme.body,
+                    opacity: box_style.opacity,
+                    outline: None,
+                    shadow: None,
+                    underline: false,
+                    padding: BoxPadding::default(),
+                };
+                let adjusted_bounds = if *kind == ShapeKind::Line {
+                    let h = bounds.height.clamp(0.004, 0.015);
+                    SlideBox::new(
+                        bounds.x,
+                        bounds.y + (bounds.height - h) * 0.5,
+                        bounds.width,
+                        h,
+                    )
+                } else {
+                    *bounds
+                };
+                let shape_bg = match box_style.fill {
+                    Some(BoxFill::Solid {
+                        color: rgb,
+                        opacity,
+                    }) => Some(color_with_opacity(
+                        rgb,
+                        opacity * frame.opacity * box_style.opacity,
+                    )),
+                    _ => None,
+                };
+                let radius = match kind {
+                    ShapeKind::RoundedRectangle => {
+                        box_style.border.map_or(24.0, |b| b.radius.max(0.0)) * frame.scale
+                    }
+                    ShapeKind::Ellipse => {
+                        let w = adjusted_bounds.width * frame.canvas_w;
+                        let h = adjusted_bounds.height * frame.canvas_h;
+                        w.min(h) * 0.5
+                    }
+                    ShapeKind::Rectangle | ShapeKind::Line => {
+                        box_style.border.map_or(0.0, |b| b.radius.max(0.0)) * frame.scale
+                    }
+                };
+                let border_width = box_style.border.map_or(0.0, |b| b.width * frame.scale);
+                let border_color = box_style.border.map_or(Color::TRANSPARENT, |b| {
+                    color_with_opacity(b.color, frame.opacity * box_style.opacity)
+                });
+                let shape_el: Element<'_, Message> =
+                    container(Space::new().width(Fill).height(Fill))
+                        .width(Fill)
+                        .height(Fill)
+                        .style(move |_| container::Style {
+                            background: shape_bg.map(Into::into),
+                            border: iced::Border {
+                                width: border_width,
+                                color: border_color,
+                                radius: radius.into(),
+                            },
+                            ..container::Style::default()
+                        })
+                        .into();
+                placed_formatted_box(shape_el, adjusted_bounds, None, style, false, frame)
+            }
+        };
+        layers = layers.push(layer);
+    }
+    layers.width(Fill).height(Fill).into()
+}
+
+fn resolve_element_text_style(
+    _content: &str,
+    text_fmt: &TextFormat,
+    box_fmt: &BoxFormat,
+    theme: &SlideTheme,
+    _bounds: SlideBox,
+) -> ResolvedTextStyle {
+    let spec = FontSpec {
+        family: text_fmt
+            .font_family
+            .clone()
+            .unwrap_or_else(|| theme.body_font.family.clone()),
+        weight: text_fmt.font_weight.unwrap_or(theme.body_font.weight),
+    };
+    let mut font = fonts::resolve(&spec);
+    if text_fmt.italic {
+        font.style = FontStyle::Italic;
+    }
+    let size = match text_fmt.font_size {
+        Some(TextSize::Fixed(fixed)) => fixed.clamp(*BODY_SIZE.start(), *BODY_SIZE.end()),
+        Some(TextSize::AutoFit) | None => {
+            theme.body_size.clamp(*BODY_SIZE.start(), *BODY_SIZE.end())
+        }
+    };
+    let align_y = match text_fmt.align_y.unwrap_or_default() {
+        VerticalAlign::Top => alignment::Vertical::Top,
+        VerticalAlign::Middle => alignment::Vertical::Center,
+        VerticalAlign::Bottom => alignment::Vertical::Bottom,
+    };
+    let shadow = match text_fmt.shadow {
+        Some(TextShadowOverride::None) => None,
+        Some(TextShadowOverride::Drop(shadow)) => Some(shadow),
+        None => None,
+    };
+
+    ResolvedTextStyle {
+        font,
+        size,
+        line_height: text_fmt.line_height.unwrap_or(theme.line_height),
+        align_x: alignment(text_fmt.align_x.unwrap_or(theme.align)),
+        align_y,
+        color: text_fmt.color.unwrap_or(theme.body),
+        opacity: box_fmt.opacity,
+        outline: text_fmt.outline,
+        shadow,
+        underline: text_fmt.underline,
+        padding: text_fmt.padding,
+    }
 }
 
 fn to_content_fit(fit: MediaFit) -> ContentFit {

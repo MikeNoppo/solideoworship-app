@@ -1,4 +1,5 @@
-use sdw_core::{SlideBox, SlideFormat, SongSlide};
+use sdw_core::theme::Rgb;
+use sdw_core::{MediaRef, SlideBox, SlideElement, SlideFormat, SongSlide};
 
 const MAX_HISTORY: usize = 100;
 
@@ -8,6 +9,9 @@ pub(super) struct SlideDraft {
     pub body: Box<str>,
     pub body_box: Option<SlideBox>,
     pub footer_box: Option<SlideBox>,
+    pub elements: Vec<SlideElement>,
+    pub background_color: Option<Rgb>,
+    pub full_media: Option<MediaRef>,
 }
 
 impl From<&SongSlide> for SlideDraft {
@@ -17,6 +21,9 @@ impl From<&SongSlide> for SlideDraft {
             body: slide.body.clone(),
             body_box: slide.body_box,
             footer_box: slide.footer_box,
+            elements: Vec::new(),
+            background_color: None,
+            full_media: None,
         }
     }
 }

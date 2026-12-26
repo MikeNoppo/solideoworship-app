@@ -464,7 +464,7 @@ impl ThemeDialog {
 
     fn content_form(&self) -> Element<'_, Message> {
         match self.kind {
-            ContentKind::Song | ContentKind::Media => column![
+            ContentKind::Song | ContentKind::Media | ContentKind::Presentation => column![
                 ui::eyebrow(t().settings.content),
                 self.toggle(
                     t().settings.show_heading,
@@ -655,7 +655,7 @@ impl ThemeDialog {
         ));
 
         let (limit_title, less, more, range) = match self.kind {
-            ContentKind::Song | ContentKind::Media => {
+            ContentKind::Song | ContentKind::Media | ContentKind::Presentation => {
                 let lines = self.draft.styles.song.max_lines;
 
                 (

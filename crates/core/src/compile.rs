@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::bible::{Passage, Reference, Verse};
 use crate::format::{SlideFormat, apply_bullets};
+use crate::presentation::PresentationDoc;
 use crate::slide::{ContentKind, ParallelBody, Slide, SlideDeck, SlideSection};
 use crate::song::{Song, SongSlide, base_section};
 use crate::theme::{ParallelLayout, ReferenceFormat, ReferencePosition, ScriptureStyle, SongStyle};
@@ -379,6 +380,44 @@ fn verse_slide(
         body_box: None,
         footer_box: None,
         ..Slide::default()
+    }
+}
+
+pub fn presentation(doc: &PresentationDoc) -> SlideDeck {
+    let format = doc.format().map(|f| Arc::new(f.clone()));
+    let slides = doc
+        .slides()
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let label = item
+                .label
+                .clone()
+                .or_else(|| Some(format!("Slide {}", index + 1).into_boxed_str()));
+            Slide {
+                body: "".into(),
+                parallel: None,
+                label,
+                header: None,
+                footer: None,
+                body_box: None,
+                footer_box: None,
+                format: format.clone(),
+                formatted_body: None,
+                formatted_footer: None,
+                media: item.full_media.clone(),
+                elements: item.shared_elements(),
+                background_color: item.background_color,
+            }
+        })
+        .collect();
+
+    SlideDeck {
+        title: doc.title().into(),
+        kind: ContentKind::Presentation,
+        slides,
+        sections: Vec::new(),
+        background: None,
     }
 }
 

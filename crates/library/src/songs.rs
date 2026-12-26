@@ -386,7 +386,7 @@ pub(crate) fn decode_format(dto: SlideFormatDto) -> SlideFormat {
     .clamped()
 }
 
-fn encode_box_format(fmt: &BoxFormat) -> BoxFormatDto {
+pub(crate) fn encode_box_format(fmt: &BoxFormat) -> BoxFormatDto {
     BoxFormatDto {
         fill: fmt.fill.map(|fill| match fill {
             BoxFill::None => BoxFillDto::None,
@@ -413,7 +413,7 @@ fn encode_box_format(fmt: &BoxFormat) -> BoxFormatDto {
     }
 }
 
-fn decode_box_format(dto: BoxFormatDto) -> BoxFormat {
+pub(crate) fn decode_box_format(dto: BoxFormatDto) -> BoxFormat {
     BoxFormat {
         fill: dto.fill.and_then(|fill| match fill {
             BoxFillDto::None => Some(BoxFill::None),
@@ -443,7 +443,7 @@ fn decode_box_format(dto: BoxFormatDto) -> BoxFormat {
     }
 }
 
-fn encode_text_format(text: &TextFormat) -> TextFormatDto {
+pub(crate) fn encode_text_format(text: &TextFormat) -> TextFormatDto {
     TextFormatDto {
         font_family: text.font_family.as_deref().map(str::to_owned),
         font_weight: text
@@ -496,7 +496,7 @@ fn encode_text_format(text: &TextFormat) -> TextFormatDto {
     }
 }
 
-fn decode_text_format(dto: TextFormatDto) -> TextFormat {
+pub(crate) fn decode_text_format(dto: TextFormatDto) -> TextFormat {
     TextFormat {
         font_family: dto.font_family.map(String::into_boxed_str),
         font_weight: dto.font_weight.as_deref().and_then(font_weight_from_name),

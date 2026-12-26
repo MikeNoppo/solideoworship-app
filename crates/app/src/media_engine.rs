@@ -612,7 +612,11 @@ impl MediaEngine {
         viewport: ViewportSlot,
     ) -> MediaBackdrop<'a> {
         let Some((media, fit, _, _)) = resolve_slide_media_config(slide, background) else {
-            return MediaBackdrop::default();
+            return MediaBackdrop {
+                image: None,
+                video: None,
+                element_images: Some((self, ImageTier::Stage)),
+            };
         };
         match media.kind {
             MediaKind::Video => {
@@ -625,6 +629,7 @@ impl MediaEngine {
                             frame,
                             fit,
                         }),
+                        element_images: Some((self, ImageTier::Stage)),
                     };
                 }
                 let thumb_key = ImageCacheKey {
@@ -636,6 +641,7 @@ impl MediaEngine {
                         .image_handle(&thumb_key)
                         .map(|handle| ImageBackdrop { handle, fit }),
                     video: None,
+                    element_images: Some((self, ImageTier::Stage)),
                 }
             }
             MediaKind::Image => {
@@ -653,6 +659,7 @@ impl MediaEngine {
                 MediaBackdrop {
                     image: handle.map(|handle| ImageBackdrop { handle, fit }),
                     video: None,
+                    element_images: Some((self, ImageTier::Stage)),
                 }
             }
             MediaKind::Audio => MediaBackdrop::default(),
@@ -665,10 +672,18 @@ impl MediaEngine {
         background: Option<&'a BackgroundMedia>,
     ) -> MediaBackdrop<'a> {
         let Some((media, fit, _, _)) = resolve_slide_media_config(Some(slide), background) else {
-            return MediaBackdrop::default();
+            return MediaBackdrop {
+                image: None,
+                video: None,
+                element_images: Some((self, ImageTier::Thumb)),
+            };
         };
         if media.kind == MediaKind::Audio {
-            return MediaBackdrop::default();
+            return MediaBackdrop {
+                image: None,
+                video: None,
+                element_images: Some((self, ImageTier::Thumb)),
+            };
         }
         let key = ImageCacheKey {
             sha256: media.sha256.clone(),
@@ -679,6 +694,7 @@ impl MediaEngine {
                 .image_handle(&key)
                 .map(|handle| ImageBackdrop { handle, fit }),
             video: None,
+            element_images: Some((self, ImageTier::Thumb)),
         }
     }
 
@@ -715,6 +731,64 @@ impl MediaEngine {
             }
         }
         Task::batch(tasks)
+    }
+
+    pub fn request_element_images(
+        &mut self,
+        slide: &Slide,
+        tier: ImageTier,
+        media_dir: &Path,
+        thumb_dir: &Path,
+        tasks: &mut Vec<Task<Message>>,
+    ) {
+        let Some(elements) = slide.elements.as_deref() else {
+            return;
+        };
+        for element in elements {
+            if let sdw_core::SlideElement::Image { media, .. } = element {
+                let has_thumb =
+                    tier == ImageTier::Thumb && thumb_file_path(thumb_dir, &media.sha256).is_file();
+                let has_cas =
+                    has_thumb || cas_file_path(media_dir, &media.sha256, &media.ext).is_file();
+                if !has_cas {
+                    continue;
+                }
+                let key = ImageCacheKey {
+                    sha256: media.sha256.clone(),
+                    tier,
+                };
+                if let Some(task) = self.request_image(
+                    media_dir,
+                    thumb_dir,
+                    media.sha256.clone(),
+                    media.ext.clone(),
+                    media.kind,
+                    tier,
+                    move |result| Message::MediaImageDecoded(key.clone(), result),
+                ) {
+                    tasks.push(task);
+                }
+            }
+        }
+    }
+}
+
+impl crate::render::slide::ElementImageLookup for MediaEngine {
+    fn image_for(&self, sha256: &sdw_core::MediaHash, tier: ImageTier) -> Option<&Handle> {
+        let key = ImageCacheKey {
+            sha256: sha256.clone(),
+            tier,
+        };
+        self.image_handle(&key).or_else(|| {
+            if tier == ImageTier::Stage {
+                self.image_handle(&ImageCacheKey {
+                    sha256: sha256.clone(),
+                    tier: ImageTier::Thumb,
+                })
+            } else {
+                None
+            }
+        })
     }
 }
 
