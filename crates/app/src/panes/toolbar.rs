@@ -12,6 +12,7 @@ use crate::{App, icon, logo};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let name = app.schedule_name();
+    let compact = app.control_width < COMPACT_BELOW;
 
     let switcher = popover(
         button(
@@ -33,26 +34,26 @@ pub fn view(app: &App) -> Element<'_, Message> {
     );
 
     let unsaved = app.schedule.is_dirty().then(|| {
-        container(
-            row![
-                ui::dot(6.0, style::TEXT_2),
-                label(
-                    if app.schedule.is_recovered() {
-                        t().schedule.recovered
-                    } else {
-                        t().schedule.unsaved
-                    },
-                    11.0,
-                    style::MEDIUM,
-                    style::TEXT_2,
-                ),
-            ]
-            .spacing(6)
-            .align_y(Center),
+        let caption = if app.schedule.is_recovered() {
+            t().schedule.recovered
+        } else {
+            t().schedule.unsaved
+        };
+        let pill = container(
+            row![ui::dot(6.0, style::TEXT_2)]
+                .push((!compact).then(|| label(caption, 11.0, style::MEDIUM, style::TEXT_2)))
+                .spacing(6)
+                .align_y(Center),
         )
         .padding([0, 8])
         .center_y(22)
-        .style(style::boxed(None, style::BORDER_STRONG, 11.0))
+        .style(style::boxed(None, style::BORDER_STRONG, 11.0));
+
+        if compact {
+            hint(pill, caption)
+        } else {
+            pill.into()
+        }
     });
 
     let files = row![
@@ -146,21 +147,24 @@ pub fn view(app: &App) -> Element<'_, Message> {
         t().report.title,
     );
 
+    let tools = row![alerts_button]
+        .push(stop_alert)
+        .push(settings)
+        .push(report)
+        .spacing(2);
+
     container(
         row![logo::mark(&logo::SMALL, 23.0), ui::vrule(20.0), switcher,]
             .push(unsaved)
             .push(files)
             .push(ui::vrule(20.0))
-            .push(alerts_button)
-            .push(stop_alert)
-            .push(settings)
-            .push(report)
+            .push(tools)
             .push(space::horizontal())
             .push(picker)
             .push(output)
             .push(ui::vrule(20.0))
             .push(output_modes(app))
-            .spacing(10)
+            .spacing(if compact { 6 } else { 10 })
             .align_y(Center),
     )
     .height(54)
@@ -271,8 +275,11 @@ fn picker(app: &App) -> Element<'_, Message> {
         (Some(display), _) => row![
             icon::view(icon::MONITOR, 14.0, style::TEXT_2),
             label(&display.name, 13.0, style::MEDIUM, style::TEXT),
-            label(&display.resolution, 12.0, style::INTER, style::TEXT_3),
-        ],
+        ]
+        .push(
+            (app.control_width >= COMPACT_BELOW)
+                .then(|| label(&display.resolution, 12.0, style::INTER, style::TEXT_3)),
+        ),
         (None, Some(screen)) => row![
             icon::view(icon::MONITOR_OFF, 14.0, style::TEXT_3),
             label(screen, 13.0, style::MEDIUM, style::TEXT_3),
