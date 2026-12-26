@@ -161,7 +161,18 @@ impl Library {
 
     pub fn passage(&self, bible: BibleId, reference: &Reference) -> Result<Passage, Error> {
         let translation = self.abbreviation(bible)?;
-        let verses = self.verses(bible, reference)?;
+        let verses = self.verses(
+            bible,
+            reference.book(),
+            reference.bounds(),
+            PASSAGE_LIMIT + 1,
+        )?;
+
+        if verses.len() > PASSAGE_LIMIT {
+            return Err(Error::PassageTooLong {
+                limit: PASSAGE_LIMIT,
+            });
+        }
 
         Passage::new(reference.clone(), &translation, verses).ok_or(Error::NotFound)
     }
@@ -174,13 +185,17 @@ impl Library {
     ) -> Result<(Passage, ParallelMatch), Error> {
         let passage = self.passage(bible, reference)?;
         let translation = self.abbreviation(parallel)?;
-        let verses = self.verses(parallel, reference)?;
+        let requested = reference.bounds().0;
+        let start = self.covering_start(parallel, reference.book(), requested)?;
+        let end = self.covered_end(bible, &passage)?;
+        let verses = self.verses(parallel, reference.book(), (start, end), usize::MAX)?;
         let passage = passage.with_parallel(&translation, verses);
 
         let found = if passage.parallel().is_none() {
             ParallelMatch::Missing
-        } else if self.last_verses(bible, passage.reference())?
-            != self.last_verses(parallel, passage.reference())?
+        } else if start != requested
+            || self.last_verses(bible, passage.reference())?
+                != self.last_verses(parallel, passage.reference())?
         {
             ParallelMatch::NumberingDiffers
         } else {
@@ -201,9 +216,42 @@ impl Library {
             .ok_or(Error::NotFound)
     }
 
-    fn verses(&self, bible: BibleId, reference: &Reference) -> Result<Vec<Verse>, Error> {
-        let ((chapter, start), (end_chapter, end)) = reference.bounds();
+    fn covering_start(
+        &self,
+        bible: BibleId,
+        book: Book,
+        (chapter, start): (u16, u16),
+    ) -> Result<(u16, u16), Error> {
+        let (covering, last): (Option<u16>, Option<u16>) = self.conn.query_row(
+            "SELECT MAX(verse) FILTER (WHERE verse <= ?4), MAX(verse) FROM verses
+             WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3",
+            (bible.0, book.number(), chapter, start),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let is_inside = last.is_some_and(|last| start <= last.saturating_add(1));
 
+        Ok((chapter, covering.filter(|_| is_inside).unwrap_or(start)))
+    }
+
+    fn covered_end(&self, bible: BibleId, passage: &Passage) -> Result<(u16, u16), Error> {
+        let (chapter, end) = passage.reference().bounds().1;
+        let next: Option<u16> = self.conn.query_row(
+            "SELECT MIN(verse) FROM verses
+             WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse > ?4",
+            (bible.0, passage.reference().book().number(), chapter, end),
+            |row| row.get(0),
+        )?;
+
+        Ok((chapter, next.map_or(u16::MAX, |next| next - 1)))
+    }
+
+    fn verses(
+        &self,
+        bible: BibleId,
+        book: Book,
+        ((chapter, start), (end_chapter, end)): ((u16, u16), (u16, u16)),
+        limit: usize,
+    ) -> Result<Vec<Verse>, Error> {
         let verses = self
             .conn
             .prepare_cached(
@@ -216,12 +264,12 @@ impl Library {
             .query_map(
                 (
                     bible.0,
-                    reference.book().number(),
+                    book.number(),
                     chapter,
                     start,
                     end_chapter,
                     end,
-                    PASSAGE_LIMIT as i64 + 1,
+                    i64::try_from(limit).unwrap_or(i64::MAX),
                 ),
                 |row| {
                     Ok(Verse {
@@ -231,13 +279,7 @@ impl Library {
                     })
                 },
             )?
-            .collect::<Result<Vec<_>, _>>()?;
-
-        if verses.len() > PASSAGE_LIMIT {
-            return Err(Error::PassageTooLong {
-                limit: PASSAGE_LIMIT,
-            });
-        }
+            .collect::<Result<_, _>>()?;
 
         Ok(verses)
     }
@@ -703,6 +745,56 @@ mod tests {
             assert_eq!(found, expected, "{translations}");
             assert_eq!(passage.verses().len(), 2);
         }
+    }
+
+    fn paired(first: &[u16], second: &[u16], reference: &str) -> (Vec<u16>, ParallelMatch) {
+        let mut library = Library::open_in_memory().unwrap();
+        let first = import(&mut library, "TB", first);
+        let second = import(&mut library, "BIS", second);
+        let (passage, found) = library
+            .passage_with_parallel(first, second, &Reference::parse(reference).unwrap())
+            .unwrap();
+        let numbers = passage.parallel().map_or_else(Vec::new, |parallel| {
+            parallel.verses().iter().map(|verse| verse.number).collect()
+        });
+
+        (numbers, found)
+    }
+
+    #[test]
+    fn merged_verses_at_the_range_edges_keep_their_second_translation() {
+        use ParallelMatch::{Aligned, Missing, NumberingDiffers};
+
+        let full = [19, 20, 21, 22];
+        let merged = [19, 20, 22];
+
+        assert_eq!(
+            paired(&full, &merged, "Mzm 3:21"),
+            (vec![20], NumberingDiffers)
+        );
+        assert_eq!(
+            paired(&full, &merged, "Mzm 3:21-22"),
+            (vec![20, 22], NumberingDiffers)
+        );
+        assert_eq!(paired(&merged, &full, "Mzm 3:20"), (vec![20, 21], Aligned));
+        assert_eq!(paired(&full, &full, "Mzm 3:20"), (vec![20], Aligned));
+        assert_eq!(
+            paired(&full, &[19, 20, 21], "Mzm 3:22"),
+            (vec![21], NumberingDiffers)
+        );
+        assert_eq!(paired(&full, &[1, 2], "Mzm 3:20"), (vec![], Missing));
+    }
+
+    #[test]
+    fn a_longer_second_translation_does_not_block_the_passage() {
+        let limit = super::PASSAGE_LIMIT as u16;
+        let first: Vec<u16> = (1..=limit).collect();
+        let second: Vec<u16> = (1..=limit + 1).collect();
+
+        let (numbers, found) = paired(&first, &second, "Mzm 3");
+
+        assert_eq!(numbers, second);
+        assert_eq!(found, ParallelMatch::NumberingDiffers);
     }
 
     #[test]
