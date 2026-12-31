@@ -7,7 +7,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from package import ROOT, invoke, msi_version, native_platform, prepare, run
+from package import ROOT, invoke, msi_version, native_platform, package_appimage, prepare, run
 
 
 def probe(executable, version):
@@ -116,8 +116,11 @@ def fixture(directory, version, fmt, broken=False):
         config["resources"].append({"src": str(marker), "target": "package-format"})
     if fmt == "wix":
         config["version"] = msi_version(version)
-    invoke(config, directory / "packager.json")
     output = Path(config["outDir"])
+    if fmt == "appimage":
+        package_appimage(config, directory / "packager.json", output, version)
+    else:
+        invoke(config, directory / "packager.json")
     if fmt == "app":
         bundle = output / "SolideoWorship.app"
         run("python3", ROOT / "packaging/macos/bundle.py", bundle)
