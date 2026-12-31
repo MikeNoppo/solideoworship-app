@@ -158,8 +158,11 @@ def package(formats, skip_build=False):
             current["deb"]["depends"] = [part.strip() for part in dependencies.split(",")]
         if fmt == "pacman":
             current["version"] = version.replace("-", "").replace("+", "_")
-            current["pacman"] = {"depends": ["alsa-lib", "ffmpeg", "libxcb", "gcc-libs", "glibc"]}
-        invoke(current, stage / f"{fmt}.json")
+            current["pacman"] = {"depends": ["alsa-lib", "ffmpeg", "libxcb", "glibc"]}
+        if fmt == "appimage":
+            package_appimage(current, stage / f"{fmt}.json", output, version)
+        else:
+            invoke(current, stage / f"{fmt}.json")
         if fmt == "pacman":
             pkgbuild = output / "PKGBUILD"
             text = pkgbuild.read_text().replace("pkgname=solideo-worship", "pkgname=solideoworship")
@@ -171,6 +174,27 @@ def package(formats, skip_build=False):
         else:
             pattern, suffix = {"nsis": ("*.exe", "-nsis.exe"), "wix": ("*.msi", ".msi"), "deb": ("*.deb", ".deb"), "appimage": ("*.AppImage", ".AppImage")}[fmt]
             export_one(output, pattern, destination / f"{prefix}{suffix}")
+
+
+def package_appimage(config, path, output, version):
+    try:
+        invoke(config, path)
+    except subprocess.CalledProcessError:
+        # WHY: cargo-packager 0.11.8 creates AppRun with mode 0744, which newer
+        # appimagetool builds reject unless it has 0755 (executable by all).
+        appdir = output / ".cargo-packager/appimage/solideoworship.AppDir"
+        linuxdeploy = Path.home() / ".cache/.cargo-packager/AppImage/linuxdeploy-x86_64.AppImage"
+        app_run = appdir / "AppRun"
+        if not (app_run.is_file() and linuxdeploy.is_file()):
+            raise
+        app_run.chmod(app_run.stat().st_mode | 0o755)
+        env = os.environ.copy()
+        env.update(
+            ARCH="x86_64",
+            NO_STRIP="1",
+            OUTPUT=str(output / f"solideoworship_{version}_x86_64.AppImage"),
+        )
+        run(linuxdeploy, "--appimage-extract-and-run", "--appdir", appdir, "--output", "appimage", cwd=appdir.parent, env=env)
 
 
 def invoke(config, path):
