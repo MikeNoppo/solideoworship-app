@@ -120,4 +120,4 @@ Check the version resolved in `Cargo.lock` and read the crate source in `~/.carg
 
 ## Conventions
 
-Code, identifiers, comments, test names, and docs are written in English. UI copy goes in the locale files (see Internationalisation), never in code. Follow the global comment rules — comments explain *why*, not *what*.
+Code, identifiers, comments, test names, and docs are written in English. UI copy goes in the locale files (see Internationalisation), never in code. Follow the global comment rules — comments explain *why*, not *what*. Never update `README.md` unless explicitly instructed by the user.
