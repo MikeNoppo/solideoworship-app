@@ -1,11 +1,12 @@
+use std::ops::Range;
 use std::sync::Arc;
 
-use crate::bible::{Passage, Verse};
+use crate::bible::{Passage, Reference, Verse};
 use crate::format::{SlideFormat, apply_bullets};
 use crate::presentation::PresentationDoc;
-use crate::slide::{ContentKind, Slide, SlideDeck, SlideSection};
+use crate::slide::{ContentKind, ParallelBody, Slide, SlideDeck, SlideSection};
 use crate::song::{Song, SongSlide, base_section};
-use crate::theme::{ReferenceFormat, ReferencePosition, ScriptureStyle, SongStyle};
+use crate::theme::{ParallelLayout, ReferenceFormat, ReferencePosition, ScriptureStyle, SongStyle};
 
 pub fn song(song: &Song, max_lines: usize) -> SlideDeck {
     let mut deck = if let Some(custom) = song.slides() {
@@ -233,19 +234,17 @@ fn scripture_deck(
     max_chars: usize,
     style: Option<&ScriptureStyle>,
 ) -> SlideDeck {
-    let reference = passage.reference();
-    let translation = passage.translation();
-    let book = reference.book().name();
+    let translations = passage.translations();
     let slides = verse_groups(
-        passage.verses(),
+        passage,
         max_chars,
         style.is_some_and(|style| style.one_verse_per_slide),
     )
-    .map(|group| verse_slide(book, translation, group, style))
+    .map(|group| verse_slide(passage, &translations, group, style))
     .collect();
 
     SlideDeck {
-        title: format!("{reference} ({translation})").into_boxed_str(),
+        title: format!("{} ({translations})", passage.reference()).into_boxed_str(),
         kind: ContentKind::Scripture,
         slides,
         sections: Vec::new(),
@@ -254,12 +253,12 @@ fn scripture_deck(
 }
 
 pub fn scripture_len(passage: &Passage, max_chars: usize) -> usize {
-    verse_groups(passage.verses(), max_chars, false).count()
+    verse_groups(passage, max_chars, false).count()
 }
 
 pub fn scripture_len_with_style(passage: &Passage, style: &ScriptureStyle) -> usize {
     verse_groups(
-        passage.verses(),
+        passage,
         usize::from(style.max_chars),
         style.one_verse_per_slide,
     )
@@ -267,29 +266,30 @@ pub fn scripture_len_with_style(passage: &Passage, style: &ScriptureStyle) -> us
 }
 
 fn verse_groups(
-    verses: &[Verse],
+    passage: &Passage,
     max_chars: usize,
     one_verse_per_slide: bool,
-) -> impl Iterator<Item = &[Verse]> {
+) -> impl Iterator<Item = Range<usize>> {
     let max_chars = max_chars.max(1);
-    let mut rest = verses;
+    let verses = passage.verses();
+    let mut start = 0;
 
     std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-
+        let first = verses.get(start)?;
         let mut length = 0;
-        let mut end = 0;
+        let mut end = start;
 
-        for (index, verse) in rest.iter().enumerate() {
-            let chars = verse.text.chars().count();
+        for (index, verse) in verses.iter().enumerate().skip(start) {
+            let chars = std::iter::once(verse)
+                .chain(passage.parallel_verses(index))
+                .map(|verse| verse.text.chars().count())
+                .sum::<usize>();
 
             // A verse is never split in the middle; the character limit only decides how many
             // whole verses fit on one slide.
-            if index > 0
+            if index > start
                 && (one_verse_per_slide
-                    || verse.chapter != rest[0].chapter
+                    || verse.chapter != first.chapter
                     || length + chars > max_chars)
             {
                 break;
@@ -299,20 +299,17 @@ fn verse_groups(
             end = index + 1;
         }
 
-        let (group, tail) = rest.split_at(end);
-        rest = tail;
+        let group = start..end;
+        start = end;
         Some(group)
     })
 }
 
-fn verse_slide(
-    book: &str,
-    translation: &str,
-    group: &[Verse],
+fn verse_text<'a>(
+    verses: impl Iterator<Item = &'a Verse>,
     style: Option<&ScriptureStyle>,
-) -> Slide {
-    let body = group
-        .iter()
+) -> Box<str> {
+    verses
         .map(|verse| {
             if style.is_none_or(|style| style.show_verse_numbers) {
                 format!("{} {}", verse.number, verse.text)
@@ -321,16 +318,29 @@ fn verse_slide(
             }
         })
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+        .into_boxed_str()
+}
+
+fn verse_slide(
+    passage: &Passage,
+    translation: &str,
+    range: Range<usize>,
+    style: Option<&ScriptureStyle>,
+) -> Slide {
+    let group = &passage.verses()[range.clone()];
+    let body = verse_text(group.iter(), style);
+    let parallel = verse_text(
+        range.flat_map(|index| passage.parallel_verses(index)),
+        style,
+    );
 
     let (chapter, first) = group.first().map(Verse::position).unwrap_or_default();
     let last = group.last().map(|verse| verse.number).unwrap_or_default();
 
-    let reference = if first == last {
-        format!("{book} {chapter}:{first}")
-    } else {
-        format!("{book} {chapter}:{first}-{last}")
-    };
+    let reference = Reference::new(passage.reference().book(), chapter, Some((first, last)))
+        .map(|reference| reference.to_string())
+        .unwrap_or_default();
 
     let format = style.map_or(ReferenceFormat::Parentheses, |style| style.reference_format);
     let formatted = match (
@@ -359,7 +369,11 @@ fn verse_slide(
         };
 
     Slide {
-        body: body.into_boxed_str(),
+        body,
+        parallel: (!parallel.is_empty()).then(|| ParallelBody {
+            text: parallel,
+            layout: style.map_or_else(ParallelLayout::default, |style| style.parallel_layout),
+        }),
         label: Some(reference.into_boxed_str()),
         header,
         footer,
@@ -382,6 +396,7 @@ pub fn presentation(doc: &PresentationDoc) -> SlideDeck {
                 .or_else(|| Some(format!("Slide {}", index + 1).into_boxed_str()));
             Slide {
                 body: "".into(),
+                parallel: None,
                 label,
                 header: None,
                 footer: None,
@@ -414,7 +429,7 @@ mod tests {
     };
     use crate::bible::{Book, Passage, Reference, Verse};
     use crate::song::Song;
-    use crate::theme::Styles;
+    use crate::theme::{ParallelLayout, Styles};
 
     fn labels(lyrics: &str, max_lines: usize) -> Vec<Option<String>> {
         song(&Song::new("Test", lyrics, None), max_lines)
@@ -608,6 +623,65 @@ mod tests {
             .collect();
         assert_eq!(labels, ["Kejadian 1:30-31", "Kejadian 2:1-2"]);
         assert_eq!(scripture_len(&passage, 1000), 2);
+    }
+
+    fn two_translations() -> Passage {
+        let verses = |numbers: &[u16], text: &str| -> Vec<Verse> {
+            numbers
+                .iter()
+                .map(|&number| Verse {
+                    chapter: 3,
+                    number,
+                    text: text.into(),
+                })
+                .collect()
+        };
+
+        Passage::new(
+            Reference::parse("Yoh 3:16-18").unwrap(),
+            "TB",
+            verses(&[16, 17, 18], "sepuluh ch"),
+        )
+        .unwrap()
+        .with_parallel("NIV", verses(&[16, 17], "ten chars."))
+    }
+
+    #[test]
+    fn both_translations_share_a_slide_and_the_character_limit() {
+        let passage = two_translations();
+        let deck = scripture(&passage, 40);
+
+        assert_eq!(&*deck.title, "Yohanes 3:16-18 (TB / NIV)");
+        assert_eq!(deck.len(), 2);
+        assert_eq!(scripture_len(&passage, 40), 2);
+        assert_eq!(&*deck.slides[0].body, "16 sepuluh ch 17 sepuluh ch");
+        assert_eq!(
+            deck.slides[0].parallel.as_ref().map(|other| &*other.text),
+            Some("16 ten chars. 17 ten chars.")
+        );
+        assert_eq!(
+            deck.slides[0].footer.as_deref(),
+            Some("Yohanes 3:16-17 (TB / NIV)")
+        );
+        assert_eq!(deck.slides[1].parallel, None);
+    }
+
+    #[test]
+    fn parallel_text_follows_the_scripture_style() {
+        let mut style = Styles::default().scripture;
+        style.show_verse_numbers = false;
+        style.one_verse_per_slide = true;
+        style.parallel_layout = ParallelLayout::SideBySide;
+
+        let deck = scripture_with_style(&two_translations(), &style);
+        let parallel = deck.slides[0].parallel.as_ref().unwrap();
+
+        assert_eq!(&*parallel.text, "ten chars.");
+        assert_eq!(parallel.layout, ParallelLayout::SideBySide);
+        assert_eq!(
+            scripture_len_with_style(&two_translations(), &style),
+            deck.len()
+        );
     }
 
     #[test]

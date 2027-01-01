@@ -94,7 +94,7 @@ fn compile(source: &ScheduledItem, styles: &Styles) -> (Arc<SlideDeck>, Box<str>
             format!(
                 "{} · {} · {slides}",
                 deck.kind.label(),
-                passage.translation()
+                passage.translations()
             )
         }
         ScheduleItem::Media(media) => {

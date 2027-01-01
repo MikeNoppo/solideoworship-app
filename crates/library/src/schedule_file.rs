@@ -63,26 +63,9 @@ impl From<io::Error> for ScheduleFileError {
 }
 
 pub fn save(path: &Path, items: &[ScheduledItem]) -> Result<(), ScheduleFileError> {
-    let version = if items.iter().any(|entry| needs_latest_version(entry.item())) {
-        VERSION
-    } else if items
-        .iter()
-        .any(|entry| matches!(entry.item(), ScheduleItem::Presentation(_)))
-    {
-        4
-    } else if items.iter().any(|entry| entry.background().is_some()) {
-        3
-    } else if items
-        .iter()
-        .any(|entry| matches!(entry.item(), ScheduleItem::Media(_)))
-    {
-        2
-    } else {
-        1
-    };
     let file = FileDto {
         format: FORMAT.to_owned(),
-        version,
+        version: items.iter().map(required_version).max().unwrap_or(1),
         items: items.iter().map(EntryDto::from).collect(),
     };
     let json = serde_json::to_string_pretty(&file).map_err(io::Error::from)?;
@@ -129,13 +112,19 @@ pub fn open(path: &Path) -> Result<Vec<ScheduledItem>, ScheduleFileError> {
         .collect()
 }
 
-fn needs_latest_version(item: &ScheduleItem) -> bool {
-    match item {
-        ScheduleItem::Passage(passage) => {
-            passage.reference().chapter() != passage.reference().end_chapter()
+fn required_version(entry: &ScheduledItem) -> u32 {
+    let item = match entry.item() {
+        ScheduleItem::Passage(passage)
+            if passage.parallel().is_some() || passage.reference().spans_chapters() =>
+        {
+            5
         }
-        ScheduleItem::Song(_) | ScheduleItem::Media(_) | ScheduleItem::Presentation(_) => false,
-    }
+        ScheduleItem::Presentation(_) => 4,
+        ScheduleItem::Media(_) => 2,
+        ScheduleItem::Song(_) | ScheduleItem::Passage(_) => 1,
+    };
+
+    item.max(if entry.background().is_some() { 3 } else { 1 })
 }
 
 fn temporary_path(path: &Path) -> PathBuf {
@@ -216,6 +205,8 @@ enum ItemDto {
         verses: Option<[u16; 2]>,
         translation: String,
         text: Vec<VerseDto>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parallel: Option<ParallelDto>,
     },
     Media {
         sha256: String,
@@ -233,6 +224,12 @@ enum ItemDto {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         format: Option<Box<SlideFormatDto>>,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+struct ParallelDto {
+    translation: String,
+    text: Vec<VerseDto>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -287,6 +284,10 @@ impl From<&ScheduleItem> for ItemDto {
                     verses: reference.verses().map(|(start, end)| [start, end]),
                     translation: passage.translation().to_owned(),
                     text: encode_verses(passage.verses(), chapter),
+                    parallel: passage.parallel().map(|parallel| ParallelDto {
+                        translation: parallel.translation().to_owned(),
+                        text: encode_verses(parallel.verses(), chapter),
+                    }),
                 }
             }
             ScheduleItem::Media(media) => Self::Media {
@@ -336,6 +337,7 @@ impl ItemDto {
                 verses,
                 translation,
                 text,
+                parallel,
             } => {
                 let reference = Reference::across(
                     Book::from_number(book)?,
@@ -345,7 +347,15 @@ impl ItemDto {
                 .ok()?;
                 let verses = decode_verses(text, chapter);
 
-                Passage::new(reference, &translation, verses).map(ScheduleItem::Passage)
+                let passage = Passage::new(reference, &translation, verses)?;
+
+                Some(ScheduleItem::Passage(match parallel {
+                    Some(parallel) => passage.with_parallel(
+                        &parallel.translation,
+                        decode_verses(parallel.text, chapter),
+                    ),
+                    None => passage,
+                }))
             }
             Self::Media {
                 sha256,
@@ -609,6 +619,28 @@ mod tests {
         let items = scheduled(vec![ScheduleItem::Passage(
             Passage::new(reference, "TB", verses).unwrap(),
         )]);
+
+        save(&path, &items).unwrap();
+        let json = fs::read_to_string(&path).unwrap();
+
+        assert!(json.contains("\"version\": 5"));
+        assert_eq!(open(&path).unwrap(), items);
+    }
+
+    #[test]
+    fn second_translations_use_version_5_and_round_trip() {
+        let dir = TempDir::new("schedule-parallel");
+        let path = dir.path().join("parallel.sdw");
+        let verse = |text: &str| Verse {
+            chapter: 3,
+            number: 16,
+            text: text.into(),
+        };
+        let reference = Reference::parse("Yoh 3:16").unwrap();
+        let passage = Passage::new(reference, "TB", vec![verse("satu")])
+            .unwrap()
+            .with_parallel("NIV", vec![verse("one")]);
+        let items = scheduled(vec![ScheduleItem::Passage(passage)]);
 
         save(&path, &items).unwrap();
         let json = fs::read_to_string(&path).unwrap();
