@@ -13,13 +13,13 @@ use sdw_core::slide::MIN_BOX_SIZE;
 
 use crate::style;
 
-const HANDLE_SIZE: f32 = 8.0;
-const HANDLE_HIT: f32 = 10.0;
+pub(crate) const HANDLE_SIZE: f32 = 8.0;
+pub(crate) const HANDLE_HIT: f32 = 10.0;
 const SNAP_THRESHOLD: f32 = 0.012;
-const DOUBLE_CLICK_MS: u64 = 380;
-const DOUBLE_CLICK_DIST: f32 = 6.0;
-const PRIMARY_HANDLE_COLOR: Color = Color::from_rgb8(0xFA, 0xCC, 0x15);
-const SNAP_GUIDE_COLOR: Color = Color::from_rgba8(0xFA, 0xCC, 0x15, 0.55);
+pub(crate) const DOUBLE_CLICK_MS: u64 = 380;
+pub(crate) const DOUBLE_CLICK_DIST: f32 = 6.0;
+pub(crate) const PRIMARY_HANDLE_COLOR: Color = Color::from_rgb8(0xFA, 0xCC, 0x15);
+pub(crate) const SNAP_GUIDE_COLOR: Color = Color::from_rgba8(0xFA, 0xCC, 0x15, 0.55);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -45,7 +45,7 @@ pub enum Handle {
 }
 
 impl Handle {
-    const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::TopLeft,
         Self::Top,
         Self::TopRight,
@@ -56,7 +56,7 @@ impl Handle {
         Self::BottomRight,
     ];
 
-    fn point(self, rect: Rectangle) -> Point {
+    pub(crate) fn point(self, rect: Rectangle) -> Point {
         let cx = rect.x + rect.width * 0.5;
         let cy = rect.y + rect.height * 0.5;
         let right = rect.x + rect.width;
@@ -73,7 +73,7 @@ impl Handle {
         }
     }
 
-    fn cursor(self) -> mouse::Interaction {
+    pub(crate) fn cursor(self) -> mouse::Interaction {
         match self {
             Self::TopLeft | Self::BottomRight => mouse::Interaction::ResizingDiagonallyDown,
             Self::TopRight | Self::BottomLeft => mouse::Interaction::ResizingDiagonallyUp,

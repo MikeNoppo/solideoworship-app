@@ -27,14 +27,6 @@ pub fn sidebar(app: &App, enabled: bool) -> Element<'_, Message> {
             PresentationSource::Custom,
         ))),
     );
-    let pdf = filter_row(
-        icon::FILE_TEXT,
-        t().library.presentation_source_pdf,
-        app.presentation_filter == Some(PresentationSource::Pdf),
-        enabled.then_some(Message::PresentationFilterSelected(Some(
-            PresentationSource::Pdf,
-        ))),
-    );
     let pptx = filter_row(
         icon::ROWS_3,
         t().library.presentation_source_pptx,
@@ -48,7 +40,6 @@ pub fn sidebar(app: &App, enabled: bool) -> Element<'_, Message> {
         ui::eyebrow(t().library.presentations_heading),
         all,
         custom,
-        pdf,
         pptx,
     ]
     .spacing(4)
@@ -183,6 +174,15 @@ fn presentation_row(item: &PresentationSummary) -> Element<'_, Message> {
         .spacing(2)
         .width(Fill),
         space::horizontal(),
+        ui::hint(
+            icon_button(
+                icon::PENCIL,
+                style::TEXT_2,
+                26.0,
+                Some(Message::PresentationEditRequested(item.id)),
+            ),
+            t().library.presentation_edit,
+        ),
         ui::hint(
             icon_button(
                 icon::PLUS,

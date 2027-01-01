@@ -156,6 +156,9 @@ impl App {
     pub(crate) fn handle_modal_dismissed(&mut self) -> Task<Message> {
         match &self.modal {
             Some(Modal::Editor(_)) => self.update(Message::Editor(editor::Message::Dismiss)),
+            Some(Modal::PresentationEditor(_)) => self.update(Message::PresentationEditor(
+                crate::presentation_editor::Message::Dismiss,
+            )),
             Some(Modal::Theme(_)) => self.update(Message::Theme(theme_dialog::Message::Cancel)),
             Some(Modal::Unsaved(_)) => self.update(Message::Unsaved(UnsavedChoice::Cancel)),
             Some(Modal::Bibles(_)) => {
@@ -173,6 +176,9 @@ impl App {
     pub(crate) fn handle_save_shortcut(&mut self) -> Task<Message> {
         match &self.modal {
             Some(Modal::Editor(_)) => self.update(Message::Editor(editor::Message::Save)),
+            Some(Modal::PresentationEditor(_)) => self.update(Message::PresentationEditor(
+                crate::presentation_editor::Message::Save,
+            )),
             Some(Modal::Theme(_)) => self.update(Message::Theme(theme_dialog::Message::Save)),
             Some(Modal::Unsaved(_)) => self.update(Message::Unsaved(UnsavedChoice::Save)),
             Some(Modal::Report(_)) => self.update(Message::BugReport(bug_report::Message::Submit)),

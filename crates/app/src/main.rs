@@ -28,6 +28,7 @@ mod message;
 mod panes;
 mod paths;
 mod popover;
+mod presentation_editor;
 mod recovery;
 mod render;
 mod report;
@@ -239,6 +240,7 @@ struct ScheduleSave {
 
 enum Modal {
     Editor(Box<Editor>),
+    PresentationEditor(Box<presentation_editor::PresentationEditor>),
     Theme(Box<ThemeDialog>),
     Unsaved(Pending),
     Bibles(Box<BibleManager>),
@@ -962,10 +964,16 @@ impl App {
             Message::ModalDismissed => self.handle_modal_dismissed(),
             Message::ModalUndo => match &self.modal {
                 Some(Modal::Editor(_)) => self.update(Message::Editor(editor::Message::Undo)),
+                Some(Modal::PresentationEditor(_)) => self.update(Message::PresentationEditor(
+                    presentation_editor::Message::Undo,
+                )),
                 _ => Task::none(),
             },
             Message::ModalRedo => match &self.modal {
                 Some(Modal::Editor(_)) => self.update(Message::Editor(editor::Message::Redo)),
+                Some(Modal::PresentationEditor(_)) => self.update(Message::PresentationEditor(
+                    presentation_editor::Message::Redo,
+                )),
                 _ => Task::none(),
             },
             Message::ThemeRequested => {
@@ -1229,7 +1237,16 @@ impl App {
                 self.load_presentations()
             }
             Message::PresentationNewRequested => self.handle_presentation_new_requested(),
-            Message::PresentationCreated(result) => self.handle_presentation_created(result),
+            Message::PresentationEditRequested(id) => self.handle_presentation_edit_requested(id),
+            Message::PresentationLoadedForEdit(id, result) => {
+                self.handle_presentation_loaded_for_edit(id, result)
+            }
+            Message::PresentationEditor(message) => {
+                self.handle_presentation_editor_message(message)
+            }
+            Message::PresentationSaved(ticket, close, result) => {
+                self.handle_presentation_saved(ticket, close, result)
+            }
             Message::PresentationImportRequested => match self.control {
                 Some(control) => {
                     files::pick_presentation(control).map(Message::PresentationImportPicked)
@@ -1251,7 +1268,9 @@ impl App {
             Message::PresentationDeleteRequested(id) => {
                 self.handle_presentation_delete_requested(id)
             }
-            Message::PresentationDeleted(result) => self.handle_presentation_deleted(result),
+            Message::PresentationDeleted(ticket, result) => {
+                self.handle_presentation_deleted(ticket, result)
+            }
         }
     }
 

@@ -21,7 +21,7 @@ use iced::{
 const CARET_WIDTH: f32 = 1.5;
 const CURSOR_BLINK_MS: u128 = 500;
 
-pub(super) struct AlignedEditor<'a, Message> {
+pub(crate) struct AlignedEditor<'a, Message> {
     id: iced::widget::Id,
     content: &'a Content,
     body: &'a str,
@@ -40,7 +40,7 @@ pub(super) struct AlignedEditor<'a, Message> {
 
 impl<'a, Message: 'a> AlignedEditor<'a, Message> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(
+    pub(crate) fn new(
         id: impl Into<iced::widget::Id>,
         content: &'a Content,
         body: &'a str,

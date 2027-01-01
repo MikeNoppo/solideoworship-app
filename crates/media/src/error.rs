@@ -22,9 +22,9 @@ impl fmt::Display for MediaError {
             Self::EmptyDimensions => f.write_str("Image dimensions must be non-zero."),
             Self::Decoder(detail) => write!(f, "Media decoder error: {detail}"),
             Self::NoVideoStream => f.write_str("Media file contains no video stream."),
-            Self::UnsupportedLegacyPpt => f.write_str(
-                "Legacy binary .ppt files are not supported. Save the file as .pptx or export it as PDF.",
-            ),
+            Self::UnsupportedLegacyPpt => {
+                f.write_str("Legacy binary .ppt files are not supported. Save the file as .pptx.")
+            }
             Self::InvalidPresentation(detail) => write!(f, "Invalid presentation file: {detail}"),
         }
     }
