@@ -2,17 +2,16 @@ use std::collections::hash_map::RandomState;
 use std::fmt::Display;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
-use std::sync::Mutex;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rfd::{MessageDialog, MessageLevel};
 use serde::{Deserialize, Serialize};
+use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::i18n::{self, fill, t};
 use crate::paths;
@@ -231,123 +230,37 @@ pub fn send_telemetry_to(
 }
 
 pub(crate) fn post_json(url: &str, body: &str) -> Result<(), Box<str>> {
-    if let Some(rest) = url.strip_prefix("http://") {
-        return post_http(rest, body);
-    }
-    if url.starts_with("https://") {
-        return post_curl(url, body);
-    }
-    Err("Unsupported report endpoint URL scheme.".into())
-}
-
-fn post_http(rest: &str, body: &str) -> Result<(), Box<str>> {
-    let (authority, path) = match rest.find('/') {
-        Some(index) => (&rest[..index], &rest[index..]),
-        None => (rest, "/"),
-    };
-    let has_port = authority
-        .rsplit_once(':')
-        .is_some_and(|(_, port)| !port.contains(']'));
-    let socket_target = if has_port {
-        authority.to_owned()
-    } else {
-        format!("{authority}:80")
-    };
-    let addr = socket_target
-        .to_socket_addrs()
-        .map_err(|error| error.to_string().into_boxed_str())?
-        .next()
-        .ok_or_else(|| Box::<str>::from("Could not resolve report host."))?;
-
-    let mut stream = TcpStream::connect_timeout(&addr, HTTP_TIMEOUT)
-        .map_err(|error| error.to_string().into_boxed_str())?;
-    let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(HTTP_TIMEOUT));
-
-    let request = format!(
-        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: SolideoWorship/{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        env!("CARGO_PKG_VERSION"),
-        body.len()
-    );
-    stream
-        .write_all(request.as_bytes())
-        .map_err(|error| error.to_string().into_boxed_str())?;
-    stream
-        .flush()
-        .map_err(|error| error.to_string().into_boxed_str())?;
-
-    let mut reader = BufReader::new(stream);
-    let mut status_line = String::new();
-    reader
-        .read_line(&mut status_line)
-        .map_err(|error| error.to_string().into_boxed_str())?;
-
-    let status = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|code| code.parse::<u16>().ok())
-        .unwrap_or(0);
-
-    if (200..300).contains(&status) {
-        Ok(())
-    } else {
-        Err(format!("Server returned HTTP {status}.").into_boxed_str())
-    }
-}
-
-fn post_curl(url: &str, body: &str) -> Result<(), Box<str>> {
-    let mut command = Command::new("curl");
-    command
-        .args([
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--max-time",
-            "10",
-            "--request",
-            "POST",
-            "--header",
-            "Content-Type: application/json",
-            "--user-agent",
-            concat!("SolideoWorship/", env!("CARGO_PKG_VERSION")),
-            "--data-binary",
-            "@-",
-            url,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("Unsupported report endpoint URL scheme.".into());
     }
 
-    let mut child = command
-        .spawn()
-        .map_err(|error| error.to_string().into_boxed_str())?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(3)
+        .timeout_connect(Some(HTTP_TIMEOUT))
+        .timeout_global(Some(HTTP_TIMEOUT))
+        .user_agent(concat!("SolideoWorship/", env!("CARGO_PKG_VERSION")))
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .unversioned_rustls_crypto_provider(Arc::new(
+                    rustls::crypto::ring::default_provider(),
+                ))
+                .build(),
+        )
+        .build()
+        .into();
 
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(body.as_bytes())
-            .map_err(|error| error.to_string().into_boxed_str())?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|error| error.to_string().into_boxed_str())?;
-
-    if output.status.success() {
-        Ok(())
-    } else {
-        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        if detail.is_empty() {
-            Err("Could not send report.".into())
-        } else {
-            Err(detail.into_boxed_str())
-        }
-    }
+    agent
+        .post(url)
+        .header("Content-Type", "application/json")
+        .send(body)
+        .map(|_| ())
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(status) => {
+                format!("Server returned HTTP {status}.").into_boxed_str()
+            }
+            other => other.to_string().into_boxed_str(),
+        })
 }
 
 fn telemetry_endpoint() -> Option<String> {
@@ -480,8 +393,10 @@ mod tests {
                     let len = headers
                         .lines()
                         .find_map(|line| {
-                            line.strip_prefix("Content-Length: ")
-                                .and_then(|v| v.trim().parse::<usize>().ok())
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())
+                                .flatten()
                         })
                         .unwrap_or(0);
                     if buffer.len() >= header_end + 4 + len {
