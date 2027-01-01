@@ -665,3 +665,24 @@ fn telemetry_toggle_updates_draft_and_resets_with_general_category() {
     let _ = dialog.update(Message::Reset);
     assert!(dialog.draft.general.telemetry);
 }
+
+#[test]
+fn choosing_a_parallel_layout_previews_two_translations_and_is_saved() {
+    use sdw_core::theme::ParallelLayout;
+
+    let mut dialog = dialog();
+    let _ = dialog.update(Message::CategorySelected(Category::Scripture));
+    assert!(dialog.deck.slides[0].parallel.is_none());
+
+    let _ = dialog.update(Message::ParallelLayout(ParallelLayout::SideBySide));
+    let parallel = dialog.deck.slides[0].parallel.as_ref().unwrap();
+    assert_eq!(parallel.layout, ParallelLayout::SideBySide);
+
+    let Action::SaveSettings(settings, true) = dialog.update(Message::Save) else {
+        panic!("expected a save action");
+    };
+    assert_eq!(
+        settings.styles.scripture.parallel_layout,
+        ParallelLayout::SideBySide
+    );
+}

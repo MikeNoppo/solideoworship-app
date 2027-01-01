@@ -1027,12 +1027,20 @@ impl App {
                 self.handle_schedule_saved(id, revision, result)
             }
             Message::Bible(message) => {
-                if matches!(message, bible_tab::Message::BibleSelected(_)) {
+                if matches!(
+                    message,
+                    bible_tab::Message::BibleSelected(_) | bible_tab::Message::ParallelToggled(_)
+                ) {
                     self.dismiss_menus();
                 }
 
+                let focus = if message.returns_to_input() {
+                    operation::focus(bible_tab::INPUT)
+                } else {
+                    Task::none()
+                };
                 let action = self.bible.update(message);
-                Task::batch([self.bible_action(action), self.load_bible_index()])
+                Task::batch([self.bible_action(action), self.load_bible_index(), focus])
             }
             Message::BiblesLoaded(result) => match result {
                 Ok(bibles) => {
@@ -1055,13 +1063,14 @@ impl App {
                 }
                 Task::none()
             }
-            Message::PassageFound(bible, reference, result) => {
-                let action = self.bible.found_with_style(
-                    bible,
-                    &reference,
-                    result,
-                    &self.settings.styles.scripture,
-                );
+            Message::PassageFound(lookup, result) => {
+                let action =
+                    self.bible
+                        .found_with_style(&lookup, result, &self.settings.styles.scripture);
+                self.bible_action(action)
+            }
+            Message::VersesFound(bible, query, result) => {
+                let action = self.bible.verses_found(bible, &query, result);
                 self.bible_action(action)
             }
             Message::BibleManagerRequested => {
@@ -1576,16 +1585,30 @@ impl App {
     fn bible_action(&mut self, action: bible_tab::Action) -> Task<Message> {
         match action {
             bible_tab::Action::None => Task::none(),
-            bible_tab::Action::Lookup(bible, reference) => {
-                let query = reference.clone();
+            bible_tab::Action::Lookup(lookup) => {
+                let query = lookup.clone();
 
                 self.store.run(
-                    move |library| match library.passage(bible, &query) {
-                        Ok(passage) => Ok(Some(passage)),
+                    move |library| match library.passage_with_parallel(
+                        query.bible,
+                        query.parallel,
+                        &query.reference,
+                    ) {
+                        Ok(found) => Ok(Some(found)),
                         Err(sdw_library::Error::NotFound) => Ok(None),
                         Err(error) => Err(error),
                     },
-                    move |result| Message::PassageFound(bible, reference, result),
+                    move |result| Message::PassageFound(lookup, result),
+                )
+            }
+            bible_tab::Action::Search(bible, query) => {
+                let job_query = query.clone();
+
+                self.store.run(
+                    move |library| {
+                        library.search_verses(bible, &job_query, bible_tab::SEARCH_LIMIT + 1)
+                    },
+                    move |result| Message::VersesFound(bible, query, result),
                 )
             }
             bible_tab::Action::Add(passage) => {
