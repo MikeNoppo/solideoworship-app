@@ -183,6 +183,28 @@ pub fn editor_canvas<'a, Message: 'a>(
     canvas_frame(content, width, height, color(theme.background), 0.0, None)
 }
 
+pub fn presentation_canvas<'a, Message: 'a>(
+    elements: &'a [SlideElement],
+    background_color: Option<Rgb>,
+    theme: &'a SlideTheme,
+    width: f32,
+    element_images: Option<(&'a dyn ElementImageLookup, ImageTier)>,
+    hidden_text_element: Option<u32>,
+) -> Element<'a, Message> {
+    let scale = width / CANVAS_WIDTH;
+    let height = width / theme.layout.ratio();
+    let frame = StageFrame {
+        canvas_w: width,
+        canvas_h: height,
+        scale,
+        opacity: 1.0,
+    };
+    let content =
+        elements_layer_filtered(elements, theme, frame, element_images, hidden_text_element);
+    let bg = color(background_color.unwrap_or(theme.background));
+    canvas_frame(content, width, height, bg, 0.0, None)
+}
+
 #[derive(Clone, Copy)]
 struct SampledAppearance {
     body_opacity: f32,
@@ -959,18 +981,32 @@ fn elements_layer<'a, Message: 'a>(
     frame: StageFrame,
     element_images: Option<(&'a dyn ElementImageLookup, ImageTier)>,
 ) -> Element<'a, Message> {
+    elements_layer_filtered(elements, theme, frame, element_images, None)
+}
+
+fn elements_layer_filtered<'a, Message: 'a>(
+    elements: &'a [SlideElement],
+    theme: &'a SlideTheme,
+    frame: StageFrame,
+    element_images: Option<(&'a dyn ElementImageLookup, ImageTier)>,
+    hidden_text_element: Option<u32>,
+) -> Element<'a, Message> {
     let mut layers = stack![];
     for element in elements {
         let layer: Element<'_, Message> = match element {
             SlideElement::Text {
+                id,
                 bounds,
                 text,
                 style,
                 box_style,
-                ..
             } => {
                 let resolved = resolve_element_text_style(text, style, box_style, theme, *bounds);
-                let text_opacity = (frame.opacity * resolved.opacity).clamp(0.0, 1.0);
+                let text_opacity = if hidden_text_element == Some(*id) {
+                    0.0
+                } else {
+                    (frame.opacity * resolved.opacity).clamp(0.0, 1.0)
+                };
                 let mut col = Column::new().width(Fill);
                 for line in text.split('\n') {
                     let run = Run {
@@ -1104,7 +1140,7 @@ fn elements_layer<'a, Message: 'a>(
     layers.width(Fill).height(Fill).into()
 }
 
-fn resolve_element_text_style(
+pub(crate) fn resolve_element_text_style(
     _content: &str,
     text_fmt: &TextFormat,
     box_fmt: &BoxFormat,

@@ -315,6 +315,18 @@ pub trait Localize {
     fn localize(&self) -> String;
 }
 
+impl Localize for sdw_media::MediaError {
+    fn localize(&self) -> String {
+        match self {
+            Self::UnsupportedLegacyPpt => t().errors.presentation_legacy_ppt.to_owned(),
+            Self::InvalidPresentation(detail) => {
+                fill(t().errors.presentation_invalid, &[("detail", detail)])
+            }
+            other => fill(t().errors.media_error, &[("detail", &other.to_string())]),
+        }
+    }
+}
+
 impl Localize for SettingsError {
     fn localize(&self) -> String {
         match self {

@@ -6,16 +6,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use iced::Task;
-use sdw_core::{
-    BoxFormat, MediaKind, PresentationDoc, PresentationSlide, PresentationSource, ScheduleItem,
-    SlideBox, SlideElement, TextFormat,
-};
+use iced::widget::operation;
+use sdw_core::{MediaKind, PresentationDoc, ScheduleItem};
 use sdw_library::{NewMedia, PresentationId, PresentationSummary, cas_file_path};
 
-use crate::i18n::{fill, t};
+use crate::i18n::{Localize, fill, t};
 use crate::message::Message;
+use crate::presentation_editor::{self, PresentationEditor};
 use crate::work::{self, Outcome};
-use crate::{App, DOUBLE_CLICK, SONG_LIMIT, Toast, paths};
+use crate::{App, DOUBLE_CLICK, Modal, SONG_LIMIT, Toast, paths};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -55,44 +54,101 @@ impl App {
         )
     }
 
-    pub(crate) fn handle_presentation_new_requested(&self) -> Task<Message> {
-        let title = t().library.presentation_untitled;
-        let doc = PresentationDoc::new(
-            title,
-            PresentationSource::Custom,
-            vec![PresentationSlide {
-                label: Some("Slide 1".into()),
-                elements: vec![SlideElement::Text {
-                    id: 1,
-                    bounds: SlideBox::new(0.1, 0.35, 0.8, 0.3),
-                    text: title.into(),
-                    style: TextFormat::default(),
-                    box_style: BoxFormat::default(),
-                }],
-                ..PresentationSlide::default()
-            }],
-        );
+    pub(crate) fn handle_presentation_new_requested(&mut self) -> Task<Message> {
+        self.open_modal(Modal::PresentationEditor(Box::new(
+            PresentationEditor::new_deck(),
+        )));
+        operation::focus(presentation_editor::TITLE_INPUT)
+    }
+
+    pub(crate) fn handle_presentation_edit_requested(&self, id: PresentationId) -> Task<Message> {
         self.store.run(
-            move |library| library.insert_presentation(&doc),
-            Message::PresentationCreated,
+            move |library| library.presentation(id),
+            move |result| Message::PresentationLoadedForEdit(id, result),
         )
     }
 
-    pub(crate) fn handle_presentation_created(
+    pub(crate) fn handle_presentation_loaded_for_edit(
         &mut self,
-        result: Outcome<PresentationId>,
+        id: PresentationId,
+        result: Outcome<PresentationDoc>,
     ) -> Task<Message> {
         match result {
-            Ok(_id) => {
-                let text = fill(
-                    t().library.presentation_created,
-                    &[("title", &t().library.presentation_untitled)],
-                );
+            Ok(doc) => {
+                self.open_modal(Modal::PresentationEditor(Box::new(
+                    PresentationEditor::edit(id, doc),
+                )));
+                operation::focus(presentation_editor::TITLE_INPUT)
+            }
+            Err(error) => {
+                self.library_error = Some(error);
+                Task::none()
+            }
+        }
+    }
+
+    pub(crate) fn handle_presentation_editor_message(
+        &mut self,
+        message: presentation_editor::Message,
+    ) -> Task<Message> {
+        let ticket = self.modal_ticket;
+        let Some(Modal::PresentationEditor(editor)) = &mut self.modal else {
+            return Task::none();
+        };
+        match editor.update(message) {
+            presentation_editor::Action::None => Task::none(),
+            presentation_editor::Action::Focus(id) => operation::focus(id),
+            presentation_editor::Action::Close => {
+                self.modal = None;
+                Task::none()
+            }
+            presentation_editor::Action::Save { origin, doc, close } => self.store.run(
+                move |library| {
+                    let id = match origin {
+                        Some(id) => library.update_presentation(id, &doc).map(|()| id)?,
+                        None => library.insert_presentation(&doc)?,
+                    };
+                    Ok((id, doc))
+                },
+                move |result| Message::PresentationSaved(ticket, close, result),
+            ),
+            presentation_editor::Action::Delete(id) => {
+                let title: Box<str> = editor.name().into();
+                self.store.run(
+                    move |library| {
+                        library.delete_presentation(id)?;
+                        Ok(Some(title))
+                    },
+                    move |result| Message::PresentationDeleted(Some(ticket), result),
+                )
+            }
+        }
+    }
+
+    pub(crate) fn handle_presentation_saved(
+        &mut self,
+        ticket: u64,
+        close: bool,
+        result: Outcome<(PresentationId, PresentationDoc)>,
+    ) -> Task<Message> {
+        match result {
+            Ok((id, doc)) => {
+                if close {
+                    self.close_modal(ticket);
+                } else if ticket == self.modal_ticket
+                    && let Some(Modal::PresentationEditor(editor)) = &mut self.modal
+                {
+                    editor.mark_applied(id, &doc);
+                }
+                let text = fill(t().library.presentation_updated, &[("title", &doc.title())]);
                 self.show_toast(Toast::Done(text.into_boxed_str()));
                 self.load_presentations()
             }
             Err(error) => {
-                self.library_error = Some(error);
+                match self.modal_for(ticket) {
+                    Some(Modal::PresentationEditor(editor)) => editor.fail(error),
+                    _ => self.library_error = Some(error),
+                }
                 Task::none()
             }
         }
@@ -112,7 +168,7 @@ impl App {
 
         work::background(move || {
             let result =
-                sdw_media::import_pptx(&path).map_err(|err| err.to_string().into_boxed_str())?;
+                sdw_media::import_pptx(&path).map_err(|err| err.localize().into_boxed_str())?;
             for image in &result.images {
                 let dest = cas_file_path(&media_dir, &image.sha256, &image.ext);
                 cas_locks.with_lock(&image.sha256, || write_cas_atomic(&dest, &image.bytes))?;
@@ -235,23 +291,39 @@ impl App {
                 library.delete_presentation(id)?;
                 Ok(title)
             },
-            Message::PresentationDeleted,
+            |result| Message::PresentationDeleted(None, result),
         )
     }
 
     pub(crate) fn handle_presentation_deleted(
         &mut self,
+        ticket: Option<u64>,
         result: Outcome<Option<Box<str>>>,
     ) -> Task<Message> {
         match result {
             Ok(Some(title)) => {
+                if let Some(ticket) = ticket {
+                    self.close_modal(ticket);
+                }
                 let text = fill(t().library.presentation_deleted, &[("title", &title)]);
                 self.show_toast(Toast::Done(text.into_boxed_str()));
                 self.load_presentations()
             }
-            Ok(None) => self.load_presentations(),
+            Ok(None) => {
+                if let Some(ticket) = ticket {
+                    self.close_modal(ticket);
+                }
+                self.load_presentations()
+            }
             Err(error) => {
-                self.library_error = Some(error);
+                if let Some(ticket) = ticket {
+                    match self.modal_for(ticket) {
+                        Some(Modal::PresentationEditor(editor)) => editor.fail(error),
+                        _ => self.library_error = Some(error),
+                    }
+                } else {
+                    self.library_error = Some(error);
+                }
                 Task::none()
             }
         }

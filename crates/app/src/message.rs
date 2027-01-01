@@ -21,7 +21,7 @@ use crate::panes::ResizablePane;
 use crate::report::CrashRecord;
 use crate::theme_dialog;
 use crate::work::Outcome;
-use crate::{bible_manager, bible_tab, bug_report, editor};
+use crate::{bible_manager, bible_tab, bug_report, editor, presentation_editor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zoom {
@@ -313,7 +313,10 @@ pub enum Message {
     PresentationFilterSelected(Option<PresentationSource>),
     PresentationSearchChanged(String),
     PresentationNewRequested,
-    PresentationCreated(Outcome<PresentationId>),
+    PresentationEditRequested(PresentationId),
+    PresentationLoadedForEdit(PresentationId, Outcome<PresentationDoc>),
+    PresentationEditor(presentation_editor::Message),
+    PresentationSaved(u64, bool, Outcome<(PresentationId, PresentationDoc)>),
     PresentationImportRequested,
     PresentationImportPicked(Option<PathBuf>),
     PresentationImported(Outcome<PresentationSummary>),
@@ -322,7 +325,7 @@ pub enum Message {
     PresentationDocLoadedForPreview(u64, Outcome<PresentationDoc>),
     PresentationDocLoadedForSchedule(Outcome<PresentationDoc>),
     PresentationDeleteRequested(PresentationId),
-    PresentationDeleted(Outcome<Option<Box<str>>>),
+    PresentationDeleted(Option<u64>, Outcome<Option<Box<str>>>),
 }
 impl Message {
     pub fn refreshes_captions(&self) -> bool {
@@ -473,7 +476,10 @@ impl Message {
             | Self::PresentationFilterSelected(..)
             | Self::PresentationSearchChanged(..)
             | Self::PresentationNewRequested
-            | Self::PresentationCreated(..)
+            | Self::PresentationEditRequested(..)
+            | Self::PresentationLoadedForEdit(..)
+            | Self::PresentationEditor(..)
+            | Self::PresentationSaved(..)
             | Self::PresentationImportRequested
             | Self::PresentationImportPicked(..)
             | Self::PresentationImported(..)

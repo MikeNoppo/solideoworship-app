@@ -108,6 +108,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 )
                 .map(Message::Editor),
         ),
+        Some(Modal::PresentationEditor(editor)) => Some(
+            editor
+                .view(
+                    &app.settings.styles.song.theme,
+                    &app.settings.labels,
+                    &app.media,
+                    app.control_width,
+                    app.control_height,
+                )
+                .map(Message::PresentationEditor),
+        ),
         Some(Modal::Theme(dialog)) => Some(dialog.view(app.control_width).map(Message::Theme)),
         Some(Modal::Unsaved(_)) => Some(unsaved::view(app)),
         Some(Modal::Bibles(manager)) => Some(manager.view().map(Message::BibleManager)),

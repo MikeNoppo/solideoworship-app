@@ -1,8 +1,8 @@
-mod canvas;
+pub(crate) mod canvas;
 mod chrome;
 mod format_panel;
 mod history;
-mod inline_editor;
+pub(crate) mod inline_editor;
 pub mod reflow;
 mod sidebar;
 mod stage;
